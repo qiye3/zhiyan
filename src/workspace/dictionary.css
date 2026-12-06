@@ -1,0 +1,64 @@
+.dictionary-controls { position: sticky; top: 0; z-index: 3; padding: 10px 0 8px; margin-top: -10px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.dictionary-search { display: flex; gap: 10px; margin-bottom: 10px; }
+.dictionary-search .input { flex: 1; min-width: 100px; }
+.dictionary-search select { max-width: 150px; }
+.dictionary-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dictionary-toolbar small { color: var(--faint); font-size: 11px; white-space: nowrap; }
+.dictionary-views { display: flex; gap: 3px; }
+.dictionary-views button { padding: 5px 12px; border-radius: 5px; color: var(--muted); }
+.dictionary-views button:hover { background: var(--hover); }
+.dictionary-views button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.dictionary-alphabet { display: flex; flex-wrap: wrap; gap: 3px; padding-top: 9px; }
+.dictionary-alphabet[hidden] { display: none; }
+.dictionary-alphabet button { min-width: 27px; height: 28px; padding: 0 6px; border-radius: 4px; font-size: 12px; color: var(--muted); }
+.dictionary-alphabet button:hover:enabled { background: var(--hover); color: var(--ink); }
+.dictionary-alphabet button[aria-current="true"] { background: var(--accent-bg); color: var(--accent); font-weight: 650; }
+.dictionary-alphabet button:disabled { opacity: .28; }
+.dictionary-section { margin-top: 22px; }
+.dictionary-section h2 { color: var(--accent); font-size: 17px; margin-bottom: 4px; }
+.dictionary-section h2:focus { outline: none; }
+.dictionary-row { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 12px 5px; border-bottom: 1px solid var(--line); }
+.dictionary-row:hover { background: var(--tree); }
+.dictionary-row-title { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.dictionary-row strong { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dictionary-row small, .dictionary-alias-target { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dictionary-row small { font-size: 12px; }
+.dictionary-row p { margin-top: 4px; color: var(--muted); line-height: 1.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dictionary-row > svg { color: var(--accent); fill: currentColor; width: 15px; height: 15px; }
+.dictionary-row .spacer { min-width: 0; }
+.dictionary-row .tag { max-width: 110px; overflow: hidden; text-overflow: ellipsis; display: block; }
+.dictionary-empty { padding: 22px 0; color: var(--faint); }
+.term-introduction { margin-bottom: 22px; }
+.term-definition { margin-top: 16px; line-height: 1.9; font-size: 16px; white-space: pre-line; }
+.term-definition-input { width: 100%; resize: vertical; }
+.term-related { margin-top: 30px; }
+.term-popover { position: fixed; z-index: 90; width: 350px; max-width: calc(100vw - 16px); max-height: min(500px,calc(100vh - 16px)); overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }
+.term-popover-close { position: sticky; float: right; top: 0; font-size: 20px; line-height: 1; padding: 0 0 5px 8px; color: var(--muted); }
+.term-preview + .term-preview { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.term-preview-title { display: inline; font-size: 16px; font-weight: 650; text-align: left; padding: 0; }
+.term-preview-title:hover { color: var(--accent); }
+.term-preview > small { display: block; margin-top: 4px; }
+.term-preview-aliases { margin-top: 7px; font-size: 12px; color: var(--muted); }
+.term-preview p { margin: 12px 0; line-height: 1.85; white-space: pre-line; overflow-wrap: anywhere; }
+.term-preview .plain { padding-left: 0; color: var(--accent); }
+
+@media (max-width: 850px) {
+  .dictionary-row .tag { display: none; }
+}
+
+/* 概要保留正文层级，按浮层尺寸压缩排版，不修改 KaTeX 的内部间距。 */
+.markdown-preview { min-width: 0; font-size: 13px; line-height: 1.8; color: var(--muted); overflow-wrap: anywhere; }
+.markdown-preview > :first-child { margin-top: 0; }
+.markdown-preview > :last-child { margin-bottom: 0; }
+.markdown-preview :is(h1,h2,h3,h4,h5,h6) { color: var(--ink); line-height: 1.5; margin: 12px 0 6px; letter-spacing: 0; }
+.markdown-preview h1 { font-size: 19px; }
+.markdown-preview h2 { font-size: 17px; }
+.markdown-preview h3 { font-size: 15px; }
+.markdown-preview :is(h4,h5,h6) { font-size: 13px; }
+.markdown-preview p { margin: 7px 0; white-space: normal; line-height: inherit; }
+.markdown-preview :is(ul,ol) { padding-left: 20px; margin: 8px 0; }
+.markdown-preview blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.markdown-preview table { display: block; max-width: 100%; overflow-x: auto; font-size: 12px; border-collapse: collapse; }
+.markdown-preview :is(th,td) { border: 1px solid var(--line); padding: 4px 7px; }
+.markdown-preview code { font-size: .92em; background: var(--hover); border-radius: 3px; padding: 1px 3px; }
+.term-preview .markdown-preview { margin: 12px 0; }

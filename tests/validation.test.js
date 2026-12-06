@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initial} from '../src/seed.js';
+import {validateSnapshot,parseCSV,planStockCSV} from '../src/storage/validation.js';
+const fresh=()=>({format:'zhiyan-prototype-v1',nodes:structuredClone(initial),fav:[],customAttrs:[],dark:false});
+const header='stock_code,stock_name,exchange,board,industry_l1,industry_l2,industry_l3,source,as_of_date\n';
+test('initial seed valid; 31 top-level industries, 25 sample companies',()=>{const s=fresh();assert.equal(validateSnapshot(s),s);assert.equal(Object.values(s.nodes).filter(n=>n.type==='industry'&&n.parent==='industry').length,31);assert.equal(Object.values(s.nodes).filter(n=>n.type==='company').length,25);assert.equal(Object.keys(s.nodes).length,603);});
+test('CSV quotes and embedded line breaks',()=>assert.deepEqual(parseCSV('a,b\r\n"x,y","a""b\nz"\r\n'),[['a','b'],['x,y','a"b\nz']]));
+test('CSV upsert preserves company research and stable identity',()=>{const s=fresh();s.nodes.c002371.body='my research';s.nodes.c002371.props.products='my products';const result=planStockCSV(header+'002371,北方华创,SZSE,主板,电子,半导体,半导体设备,用户样本,2026-11-27\n600000,浦发银行,SSE,主板,银行,股份制银行,,用户样本,2026-11-27',s.nodes);assert.equal(result.added,1);assert.equal(result.updated,1);assert.equal(result.nodes.c002371.body,'my research');assert.equal(result.nodes.c002371.props.products,'my products');assert.equal(result.nodes.c002371.masterAsOf,'2026-11-27');assert.equal(Object.keys(s.nodes).length,603);validateSnapshot({...s,nodes:result.nodes});});
+test('reject duplicate securities and malformed codes',()=>{const row='002371,北方华创,SZSE,主板,电子,半导体,半导体设备,,\n';assert.throws(()=>planStockCSV(header+row+row,fresh().nodes),/重复证券/);assert.throws(()=>planStockCSV(header+row.replace('002371','2371'),fresh().nodes),/格式错误/);});
+test('reject cycles and malicious identifiers',()=>{const s=fresh();s.nodes.equipment.parent='equipment';assert.throws(()=>validateSnapshot(s),/循环/);const t=fresh();t.nodes['bad" onclick="x']={...t.nodes.equipment,id:'bad" onclick="x'};assert.throws(()=>validateSnapshot(t),/无效/);});
+test('reject broken relations and invalid properties',()=>{const s=fresh();s.nodes.equipment.relations.push('missing');assert.throws(()=>validateSnapshot(s),/无效/);const t=fresh();t.nodes.equipment.props.products={x:1};assert.throws(()=>validateSnapshot(t),/无效/);});

@@ -1,0 +1,212 @@
+{
+  "format": "zhiyan-prototype-v1",
+  "nodes": {
+    "macro": {
+      "id": "macro",
+      "title": "宏观经济",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "market": {
+      "id": "market",
+      "title": "金融市场",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "industry": {
+      "id": "industry",
+      "title": "行业研究",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "chain": {
+      "id": "chain",
+      "title": "产业链研究",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "theme": {
+      "id": "theme",
+      "title": "概念与主题",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "companies": {
+      "id": "companies",
+      "title": "上市公司",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "method": {
+      "id": "method",
+      "title": "投资方法",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "cases": {
+      "id": "cases",
+      "title": "历史案例",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "personal": {
+      "id": "personal",
+      "title": "个人研究",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "sources": {
+      "id": "sources",
+      "title": "参考资料",
+      "type": "module",
+      "parent": null,
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": []
+    },
+    "electronics": {
+      "id": "electronics",
+      "title": "电子",
+      "type": "industry",
+      "parent": "industry",
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": [],
+      "level": 1
+    },
+    "semiconductor": {
+      "id": "semiconductor",
+      "title": "半导体",
+      "type": "industry",
+      "parent": "electronics",
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": [],
+      "level": 2,
+      "valueChain": [
+        {
+          "title": "格式示例环节",
+          "description": "这里填写环节说明。",
+          "links": [
+            "equipment",
+            "c002371"
+          ]
+        }
+      ]
+    },
+    "equipment": {
+      "id": "equipment",
+      "title": "半导体设备",
+      "type": "industry",
+      "parent": "semiconductor",
+      "body": "",
+      "status": "待研究",
+      "tags": [],
+      "props": {},
+      "relations": [],
+      "history": [],
+      "level": 3
+    },
+    "c002371": {
+      "id": "c002371",
+      "title": "北方华创",
+      "type": "company",
+      "parent": "companies",
+      "body": "## 格式示例\n\n本页仅用于演示公司档案字段。\n",
+      "status": "初步研究",
+      "tags": [],
+      "props": {
+        "products": "示例文本"
+      },
+      "relations": [
+        "equipment"
+      ],
+      "history": [],
+      "code": "002371",
+      "exchange": "SZSE",
+      "board": "主板",
+      "industry": "equipment"
+    },
+    "example_import_article": {
+      "id": "example_import_article",
+      "title": "导入格式示例",
+      "type": "article",
+      "parent": "equipment",
+      "body": "## 格式示例\n\n这里填写整理后的研究正文。本文件用于演示导入格式，不包含实际研究结论。\n\n## 关联页面\n\n- 所属行业：[[equipment]]\n- 相关公司：[[c002371]]\n\n## 研究记录\n\n|问题|记录|\n|---|---|\n|关注什么|待补充|\n|使用什么资料|待补充|\n\n- [ ] 补充资料来源\n- [ ] 写明观察时点\n\n## 资料来源\n\n- 资料名称：待补充\n- 发布日期：待补充\n- 链接：待补充\n",
+      "status": "初步研究",
+      "tags": [
+        "格式示例"
+      ],
+      "props": {},
+      "relations": [],
+      "history": []
+    }
+  },
+  "fav": [],
+  "customAttrs": [],
+  "dark": false,
+  "tabLimit": 3
+}

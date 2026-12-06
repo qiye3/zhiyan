@@ -1,0 +1,46 @@
+:root {
+  --code-bg: #000000;
+  --code-ink: #cccccc;
+  --code-muted: #858585;
+  --code-selection: #264f78;
+  --code-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.doc pre.md-code {
+  background: var(--code-bg);
+  color: var(--code-ink);
+  border: 1px solid #242424;
+  padding: 14px 16px;
+  border-radius: 6px;
+  font: 13px/1.75 var(--code-font);
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+.doc pre.md-code > code {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.doc :not(pre) > code,
+.markdown-editor .md-inline-code {
+  background: var(--hover);
+  color: var(--ink);
+  font-family: var(--code-font);
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+.markdown-editor .cm-line.md-code-block {
+  background: var(--code-bg);
+  color: var(--code-ink);
+  font: 13px/1.75 var(--code-font);
+  padding: 1px 16px;
+  border: 0;
+  tab-size: 4;
+}
+.markdown-editor .md-code-block.md-code-start { padding-top: 10px; border-radius: 6px 6px 0 0; }
+.markdown-editor .md-code-block.md-code-end { padding-bottom: 10px; border-radius: 0 0 6px 6px; }
+.markdown-editor .md-code-block :is(.md-syntax,.md-url) { color: var(--code-muted); }
+.markdown-editor .md-code-block .code-token { background: transparent; }
+.markdown-editor .md-code-block ::selection,
+.doc pre.md-code ::selection { background: var(--code-selection) !important; }

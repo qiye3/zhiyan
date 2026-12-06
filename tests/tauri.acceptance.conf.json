@@ -1,0 +1,19 @@
+{
+  "identifier": "local.zhiyan.knowledge.acceptance",
+  "productName": "知研验收",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "知研 · 投资研究知识库",
+        "width": 900,
+        "height": 640,
+        "minWidth": 840,
+        "minHeight": 580,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 23 }
+      }
+    ]
+  }
+}

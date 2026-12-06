@@ -1,0 +1,310 @@
+{
+  "format": "zhiyan-prototype-v1",
+  "nodes": {
+    "macro": {
+      "id": "macro",
+      "type": "module",
+      "parent": null,
+      "title": "macro",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "market": {
+      "id": "market",
+      "type": "module",
+      "parent": null,
+      "title": "market",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "industry": {
+      "id": "industry",
+      "type": "module",
+      "parent": null,
+      "title": "industry",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "chain": {
+      "id": "chain",
+      "type": "module",
+      "parent": null,
+      "title": "chain",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "theme": {
+      "id": "theme",
+      "type": "module",
+      "parent": null,
+      "title": "theme",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "companies": {
+      "id": "companies",
+      "type": "module",
+      "parent": null,
+      "title": "companies",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "method": {
+      "id": "method",
+      "type": "module",
+      "parent": null,
+      "title": "method",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "cases": {
+      "id": "cases",
+      "type": "module",
+      "parent": null,
+      "title": "cases",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "personal": {
+      "id": "personal",
+      "type": "module",
+      "parent": null,
+      "title": "personal",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "sources": {
+      "id": "sources",
+      "type": "module",
+      "parent": null,
+      "title": "sources",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false
+    },
+    "local_industry": {
+      "id": "local_industry",
+      "type": "industry",
+      "parent": "industry",
+      "title": "local_industry",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false,
+      "level": 1,
+      "custom": true
+    },
+    "local_company": {
+      "id": "local_company",
+      "type": "company",
+      "parent": "companies",
+      "title": "local_company",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false,
+      "code": "000001",
+      "exchange": "SZSE",
+      "board": "主板",
+      "industry": "local_industry",
+      "masterSource": "虚拟测试",
+      "masterAsOf": "2026-11-28"
+    },
+    "local_moved": {
+      "id": "local_moved",
+      "type": "article",
+      "parent": "local_industry",
+      "title": "local_moved",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备",
+        "local_metric": "自定义值"
+      },
+      "relations": [
+        "local_company"
+      ],
+      "history": [
+        {
+          "at": "2026-11-27T00:00:00Z",
+          "reason": "移动前",
+          "title": "原标题",
+          "body": "历史正文\r\n",
+          "status": "待研究",
+          "props": {
+            "local_metric": "旧值"
+          }
+        }
+      ],
+      "deleted": false,
+      "extraMetadata": {
+        "保留": "未知字段"
+      }
+    },
+    "local_deleted": {
+      "id": "local_deleted",
+      "type": "note",
+      "parent": "personal",
+      "title": "local_deleted",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": true
+    },
+    "local_compare": {
+      "id": "local_compare",
+      "type": "comparison",
+      "parent": "personal",
+      "title": "local_compare",
+      "body": "# 中文研究\r\n\r\n原始 **Markdown**\n",
+      "status": "初步研究",
+      "tags": [
+        "样本"
+      ],
+      "props": {
+        "products": "设备"
+      },
+      "relations": [],
+      "history": [],
+      "deleted": false,
+      "compare": {
+        "members": [
+          "local_company"
+        ],
+        "fields": [
+          "products",
+          "local_metric"
+        ]
+      }
+    }
+  },
+  "fav": [
+    "local_moved",
+    "local_compare"
+  ],
+  "customAttrs": [
+    [
+      "local_metric",
+      "自定义属性",
+      "样本口径"
+    ]
+  ],
+  "dark": true,
+  "themeColor": "#7c3aed",
+  "futureSetting": {
+    "保留": true
+  }
+}

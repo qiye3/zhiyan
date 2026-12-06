@@ -1,0 +1,511 @@
+{
+  "serverInfo": {
+    "name": "zhiyan-knowledge",
+    "version": "0.8.14"
+  },
+  "tools": [
+    {
+      "name": "search_pages",
+      "description": "搜索知研现有页面、公司及目录，返回永久 ID、路径和版本。parent_id 可限制直接子页。 parent_id: null 只列顶层页面，省略则搜索全库。 无关键词且指定 parent_id 时按当前目录顺序返回，包含图标、sort_order 和 reorderable；排序时只取 reorderable:true 的项，next_offset 非 null 时继续分页，读取完整列表后再排序。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "限制直接子页，null 只列顶层页面；省略则搜索全库"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "分页起点；继续读取时使用返回的 next_offset"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_page",
+      "description": "读取单页 Markdown、路径、版本和已有直接子页。导入行业资料前先查看子页分类，后续更新使用该版本。 同时返回图标、sort_order，children 按显示顺序列出并标注 reorderable。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_icons",
+      "description": "列出可用于页面及目录的内置图标 ID。使用 set_page_icon 更换；本地 SVG、PNG 等图片使用 import_page_icon。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "set_page_icon",
+      "description": "更换页面或目录图标。icon 支持 builtin/name、emoji/text，传 null 恢复默认。更新须带 expected_version，支持 dry_run 和 backup；不修改正文或目录层级。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "使用 get_page 或目录查询返回的 version"
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "builtin"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "list_icons 返回的内置图标 ID"
+                  }
+                },
+                "required": [
+                  "type",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "emoji"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16
+                  }
+                },
+                "required": [
+                  "type",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true,
+            "description": "默认在写入前备份。多批导入只备份一次时，先调用 backup_library，再为各批设置 false；dry_run 不备份。"
+          }
+        },
+        "required": [
+          "page_id",
+          "expected_version",
+          "icon"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "import_page_icon",
+      "description": "读取本机图标文件并替换指定页面或目录图标。支持 SVG、PNG、JPEG、GIF、WebP、ICO，最大 512 KB。文件内容随知识库保存及备份，不依赖原文件路径。须带 expected_version，支持 dry_run 和 backup。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "使用 get_page 或目录查询返回的 version"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "本地图标文件的绝对路径"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true,
+            "description": "默认在写入前备份。多批导入只备份一次时，先调用 backup_library，再为各批设置 false；dry_run 不备份。"
+          }
+        },
+        "required": [
+          "page_id",
+          "expected_version",
+          "file_path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "reorder_pages",
+      "description": "原子调整资料库中栏同级页面的显示顺序，不改变层级。parent_id:null 调整顶级模块；否则调整该父页下的页面。先 get_page 读取 children，顶级用 search_pages(parent_id:null,limit:100)；若有 next_offset 先读完分页，取 reorderable:true 的全部项，按期望顺序提供 pages，每项携带 expected_version。缺失、重复、跨目录或版本冲突均拒绝。支持 dry_run、backup。快捷访问及词典字母索引不受影响。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pages": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "page_id": {
+                  "type": "string"
+                },
+                "expected_version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "使用 get_page 或目录查询返回的 version"
+                }
+              },
+              "required": [
+                "page_id",
+                "expected_version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true,
+            "description": "默认在写入前备份。多批导入只备份一次时，先调用 backup_library，再为各批设置 false；dry_run 不备份。"
+          }
+        },
+        "required": [
+          "parent_id",
+          "pages"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "create_directory",
+      "description": "新建资料库顶级模块或子目录。省略 parent_id 或传 null 创建顶层目录；指定父级 ID 创建子目录。可预设永久 page_id；重复 ID 拒绝，dry_run 只预览。默认备份，backup: false 可跳过本次备份。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "description": "新目录的自定义永久 ID；省略由应用生成"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "父级页面 ID；顶层目录或根词条可省略或为 null"
+          },
+          "title": {
+            "type": "string",
+            "description": "目录名称"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true,
+            "description": "默认在写入前备份。多批导入只备份一次时，先调用 backup_library，再为各批设置 false；dry_run 不备份。"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "import_markdown",
+      "description": "按 ID 新建、追加或替换一篇 Markdown。更新保留原页面身份、属性和关联，保留修改前历史并默认自动备份；正在编辑的目标页拒绝写入。dry_run 只预览。 行业长文应先查看已有研究子页，主页面保留概览、分章节写入对应子页；不能仅因文件名与行业同名就整篇覆盖主页。 可通过 term 导入词条别名、简释、领域和关联；新建根词条可省略 parent_id。 新建目录使用 page_type: module；backup: false 跳过本次备份。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "description": "已有页 ID，或新建页的自定义永久 ID"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "父级页面 ID；顶层目录或根词条可省略或为 null"
+          },
+          "title": {
+            "type": "string",
+            "description": "新建页标题"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "create",
+              "append",
+              "replace"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "更新已有页必须使用 get_page 返回的 version"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "Markdown 原文，与 file_path 二选一"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "本机 UTF-8 Markdown 文件的绝对路径，与 markdown 二选一"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "term": {
+            "type": "object",
+            "description": "创建或补充词条元信息；未提供的已有字段保持原值。related_ids 新增关联，不移除原关联。",
+            "properties": {
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "definition": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string"
+              },
+              "related_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "page_type": {
+            "type": "string",
+            "enum": [
+              "article",
+              "module"
+            ],
+            "default": "article",
+            "description": "仅新建时使用。module 为资料库目录，可顶层或嵌套，正文可省略；article 为知识文章，需父级。"
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true,
+            "description": "默认在写入前备份。多批导入只备份一次时，先调用 backup_library，再为各批设置 false；dry_run 不备份。"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "import_markdown_batch",
+      "description": "一次原子导入 1–50 篇 Markdown。任一目标或版本无效则整批拒绝；默认导入前自动备份，backup: false 可跳过本次备份。dry_run 预览目标和未解析页面引用。 行业长文应先查看已有研究子页，主页面保留概览、分章节写入对应子页；不能仅因文件名与行业同名就整篇覆盖主页。 支持每篇文档携带 term 词条信息并在同批次互相引用。 可混合新建目录（page_type: module）与文章，parent_id 可引用同批任意位置的新目录 ID。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "page_id": {
+                  "type": "string",
+                  "description": "已有页 ID，或新建页的自定义永久 ID"
+                },
+                "parent_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "父级页面 ID；顶层目录或根词条可省略或为 null"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "新建页标题"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "append",
+                    "replace"
+                  ]
+                },
+                "expected_version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "更新已有页必须使用 get_page 返回的 version"
+                },
+                "markdown": {
+                  "type": "string",
+                  "description": "Markdown 原文，与 file_path 二选一"
+                },
+                "file_path": {
+                  "type": "string",
+                  "description": "本机 UTF-8 Markdown 文件的绝对路径，与 markdown 二选一"
+                },
+                "term": {
+                  "type": "object",
+                  "description": "创建或补充词条元信息；未提供的已有字段保持原值。related_ids 新增关联，不移除原关联。",
+                  "properties": {
+                    "aliases": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "definition": {
+                      "type": "string"
+                    },
+                    "domain": {
+                      "type": "string"
+                    },
+                    "related_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "page_type": {
+                  "type": "string",
+                  "enum": [
+                    "article",
+                    "module"
+                  ],
+                  "default": "article",
+                  "description": "仅新建时使用。module 为资料库目录，可顶层或嵌套，正文可省略；article 为知识文章，需父级。"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true,
+            "description": "默认在写入前备份。多批导入只备份一次时，先调用 backup_library，再为各批设置 false；dry_run 不备份。"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "backup_library",
+      "description": "通过应用内 SQLite Backup API 一致备份知识库，返回本机备份路径。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

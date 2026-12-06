@@ -1,0 +1,96 @@
+.theme-settings {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.theme-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.theme-controls input[type="color"] {
+  width: 34px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.theme-controls .theme-hex {
+  width: 110px;
+  font-family: ui-monospace, monospace;
+}
+
+.theme-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.theme-preset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  color: var(--muted);
+}
+
+.theme-preset span {
+  width: 15px;
+  height: 15px;
+  background: var(--swatch);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+.theme-preset[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.md-highlight,
+.markdown-editor .md-highlight,
+.markdown-editor .md-knowledge-link.md-highlight {
+  background: var(--highlight-bg);
+  color: var(--highlight-ink);
+  padding: .06em .14em;
+  border-radius: .18em;
+  box-shadow: 0 0 .18em .04em color-mix(in srgb, var(--highlight-bg) 55%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.md-highlight :is(a, .link-btn, .md-link, .md-knowledge-link, .missing-link) {
+  color: inherit;
+  background: transparent;
+}
+
+.md-reference { text-decoration: none !important; padding: 0 1px; font-size: .85em; }
+.md-reference-label { color: var(--accent); font-variant-numeric: tabular-nums; }
+.md-reference-back { display: none; margin-left: 8px; font-size: 12px; white-space: nowrap; }
+.md-reference-active > .md-reference-back { display: inline; }
+li.md-reference-definition > p:last-of-type { display: inline; }
+.md-reference-definition:focus { outline: none; }
+.md-reference-definition { scroll-margin-block: 60px; }
+.md-reference-target { animation: reference-target 1.8s ease-out; }
+@keyframes reference-target { from { background-color: var(--accent-bg); } to { background-color: transparent; } }
+
+::highlight(zhiyan-reading-selection) { background: #2d8cff59; color: inherit; }
+.reading-selection-preview { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+.reading-selection-preview span { position: fixed; background: #2d8cff40; box-shadow: inset 0 0 0 1px #2d8cff80; }
+
+.ui-zoom-controls output { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.ui-zoom-controls .btn { min-width: 32px; padding-inline: 8px; }
+.native .window-controls-space { width: calc(72px / var(--ui-zoom-factor, 1)); }
+
+
+.icon-btn[data-action="fav"][aria-pressed="true"] { color: var(--accent); }
+.icon-btn[data-action="fav"][aria-pressed="true"] svg { fill: currentColor; }

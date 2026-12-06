@@ -1,0 +1,46 @@
+.md-math {
+  color: inherit;
+  overflow-wrap: normal;
+}
+
+.md-math-block {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 12px 0;
+  padding: 6px 1px;
+}
+
+/* 编辑器按组件矩形计算行位置，公式的上下留白也要计入矩形。 */
+.markdown-editor .md-math-block {
+  margin: 0;
+  padding-block: 18px;
+}
+
+.md-math-display {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow-x: auto;
+}
+
+.md-math .katex { font-size: 1.1em; }
+.md-math .katex-display { margin: .25em 0; }
+.md-math .katex-error { color: var(--muted) !important; white-space: pre-wrap; }
+.md-math-unclosed { white-space: pre-wrap; }
+.markdown-editor .md-math { cursor: text; }
+.cm-tooltip.formula-input-preview { padding: 12px 16px; max-width: min(520px,calc(100vw - 40px)); max-height: 240px; overflow: auto; background: var(--paper); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.formula-input-preview .katex-display { margin: .25em 0; }
+.formula-settings-input { width: 100%; min-height: 300px; font-family: ui-monospace, monospace; resize: vertical; margin-bottom: 12px; }
+.cm-tooltip-autocomplete { background: var(--paper) !important; color: var(--ink) !important; border-color: var(--line) !important; }
+.cm-tooltip-autocomplete ul li[aria-selected] { background: var(--accent-bg) !important; color: var(--accent) !important; }
+
+.formula-builtins { margin-bottom: 12px; }
+.formula-builtins > summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+.formula-builtins > input { margin: 12px 0 8px; }
+#formulaBuiltinList { max-height: 230px; overflow: auto; }
+.formula-builtin-row { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.formula-builtin-row > summary { display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 12px; }
+.formula-builtin-row code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.formula-builtin-row small { flex: none; color: var(--muted); }
+.formula-builtin-row pre { padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tree); font-size: 12px; }

@@ -1,0 +1,44 @@
+.workspace-panes { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.primary-pane { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.secondary-pane { flex: 0 0 calc(var(--side-pane-width, 50%) - 3px); min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 8px 22px 50px; outline: none; }
+.pane-divider { flex: 0 0 6px; position: relative; cursor: col-resize; touch-action: none; }
+.pane-divider::after { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.pane-divider:hover::after, .pane-divider:focus-visible::after, .resizing .pane-divider::after { background: var(--accent); width: 2px; }
+.resizing { cursor: col-resize; user-select: none; }
+.side-toolbar { position: sticky; top: -8px; z-index: 4; display: flex; align-items: center; min-height: 42px; gap: 3px; padding: 4px 0; margin-bottom: 18px; background: var(--paper); }
+.side-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; text-align: left; font-size: 14px; font-weight: 550; }
+.side-title:hover { color: var(--accent); }
+.side-toolbar .spacer { min-width: 8px; }
+.side-toolbar .icon-btn { width: 27px; height: 28px; }
+.side-toolbar .seg { flex: none; }
+.side-document { font-size: 15px; }
+.secondary-pane .markdown-editor .cm-content { min-height: calc(100vh - 220px); }
+.has-side-pane .page { padding-left: 22px; padding-right: 22px; }
+.has-side-pane .editor-title { max-width: 180px; flex: 1; }
+.has-side-pane .editor-toolbar { gap: 2px; flex-wrap: wrap; }
+.has-side-pane .editor-toolbar .spacer { display: none; }
+.has-side-pane .document-header { flex-wrap: wrap; }
+.has-side-pane .industry-columns { grid-template-columns: minmax(0, 1fr); }
+.has-side-pane .industry-sidebar { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 20px; }
+.icon-btn[aria-pressed="true"][data-action="toggleColumns"], .icon-btn[aria-pressed="true"][data-action="side:columns"] { color: var(--accent); background: var(--accent-bg); }
+
+/* 栏数由正文的可用宽度决定；窄窗口回到单栏，不挤压文字和表格。 */
+.page.reading-columns .doc, .doc.book-columns { column-count: 2; column-width: 300px; column-gap: 40px; }
+.reading-columns .doc h1, .reading-columns .doc h2, .reading-columns .doc h3, .book-columns h1, .book-columns h2, .book-columns h3 { break-after: avoid; }
+.reading-columns .doc table, .reading-columns .doc pre, .reading-columns .doc blockquote, .book-columns table, .book-columns pre, .book-columns blockquote { break-inside: avoid; }
+.reading-columns .doc table, .book-columns table { display: block; max-width: 100%; overflow-x: auto; }
+.reading-columns .doc p, .book-columns p { orphans: 3; widows: 3; }
+.secondary-pane.is-editing .side-toolbar { margin-bottom: 0; }
+.focus-mode .secondary-pane { padding-top: 6px; }
+.native.focus-mode .has-side-pane .editor-toolbar, .native.focus-mode .has-side-pane .reading-toolbar { padding-left: 80px; }
+@media (max-width: 900px) {
+  .secondary-pane { padding-left: 14px; padding-right: 14px; }
+  .has-side-pane .page { padding-left: 14px; padding-right: 14px; }
+  .has-side-pane .editor-title { max-width: 110px; }
+  .side-toolbar { flex-wrap: wrap; }
+}
+
+/* 右栏全屏只改变布局，主栏的编辑器与草稿继续保留。 */
+.side-focus-mode .primary-pane, .side-focus-mode .pane-divider { display: none; }
+.side-focus-mode .secondary-pane { flex: 1; padding: 8px 28px 50px; }
+.native.side-focus-mode .side-toolbar { padding-left: 80px; }
