@@ -24,7 +24,8 @@ import { enableShortcutSorting } from '../workspace/shortcut-sorting.js';
 import { enableTreeDragging } from '../workspace/tree-dragging.js';
 import { sortTreePages, treeDestination, planTreeMove } from '../workspace/tree-arrangement.js';
 import { libraryDirectories, isBuiltInModule } from '../workspace/library.js';
-import { restoreTreeRoots } from '../workspace/navigation-tree.js';
+import { restoreTreeRoots, termNavigationSection } from '../workspace/navigation-tree.js';
+import { createDeferredRefresh } from '../workspace/deferred-refresh.js';
 import { createAutosave } from '../workspace/autosave.js';
 import { createContentNotices } from '../workspace/content-notices.js';
 import { createReadingHistory } from '../editor/reading-history.js';
@@ -84,6 +85,7 @@ let readingColumns = persisted.session?.readingColumns === true;
 let uiZoom = DEFAULT_UI_ZOOM;
 let zoomUpdate = Promise.resolve();
 let archivedModules = new Set(persisted.archivedModules || []);
+let libraryShowTerms = persisted.libraryShowTerms !== false;
 let shortcuts = restoreShortcuts(persisted.shortcuts,nodes);
 let shortcutSaveBusy = false;
 let directorySaving = false;
@@ -93,6 +95,7 @@ let { current, recent, openTabs, navHidden, treeHidden, inspectorOpen, sub, edit
 let pinnedTabs = new Set(restoredSession.pinnedTabs);
 let expanded = new Set(restoredSession.expanded);
 let treeRoots = restoredSession.treeRoots;
+let termSections = restoredSession.termSections;
 let module = current;
 let treeQuery = '';
 let stockFilter = {
@@ -128,7 +131,17 @@ const contextMenu = createContextMenu(dispatch);
 const referenceOrigins = new Map();
 const readingHistory = createReadingHistory();
 const treeScroll = createTreeScrollMemory(document.getElementById('tree'));
-const contentNotices = createContentNotices(nodes, () => renderTree());
+const contentNotices = createContentNotices(nodes, () => {
+  if (treeViewLocation().kind === 'library') {
+    renderTree();
+  }
+});
+const importRefresh = createDeferredRefresh(() => {
+  const scroll = $('scroll').scrollTop;
+  render();
+  $('scroll').scrollTop = scroll;
+});
+let dictionaryScrollFrame = null;
 
 const $=id=>document.getElementById(id);const all=()=>Object.values(nodes).filter(n=>!n.deleted);const get=id=>nodes[id];const children=id=>sortTreePages(all().filter(n=>n.parent===id&&n.type!=='company'));const companies=()=>all().filter(n=>n.type==='company');const allAttrs=()=>[...attrs,...customAttrs];const getModule=id=>{let n=get(id),seen=new Set();while(n&&n.parent&&!seen.has(n.id)){seen.add(n.id);n=get(n.parent)}return n?.id||'home'};const ancestor=(id,parent)=>{let seen=new Set();while(id&&!seen.has(id)){if(id===parent)return true;seen.add(id);id=get(id)?.parent}return false};const stocksIn=id=>id==='all'||id==='companies'?companies():companies().filter(n=>ancestor(n.industry,id));const studied=n=>!!(n.body&&n.body.trim());const statusText=n=>`<span class="pill"><span class="dot ${n.status!=='待研究'?'filled':''}"></span>${E(n.status)}</span>`;const pathFor=id=>{let arr=[],seen=new Set();while(get(id)&&!seen.has(id)){seen.add(id);arr.unshift(get(id));id=get(id).parent}return arr};const name=id=>get(id)?.title||id;const uid=()=> 'local_'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,12));
 let saving=false,saveError='',saveSeq=0;
@@ -159,6 +172,7 @@ function state() {
     highlightColor,
     highlightTextColor,
     archivedModules: [...archivedModules],
+    libraryShowTerms,
     shortcuts: [...shortcuts],
     tabLimit,
     dictionaryRecent,
@@ -171,6 +185,7 @@ function state() {
       pinnedTabs: [...pinnedTabs],
       expanded: [...expanded],
       treeRoots: { ...treeRoots },
+      termSections: { ...termSections },
       navHidden,
       treeHidden,
       inspectorOpen,
@@ -204,7 +219,7 @@ function persist(nodeIds) {
   const request = store.save(snapshot, { nodeIds });
   pendingSave = request;
   request.then(() => {
-    contentNotices.observe(snapshot.nodes);
+    contentNotices.observe(snapshot.nodes, nodeIds);
     if (sequence === saveSeq) {
       saving = false;
       saveError = '';
@@ -253,6 +268,7 @@ async function restoreWorkspace(data, databaseToken = null) {
     highlightColor = data.highlightColor || DEFAULT_HIGHLIGHT_COLOR;
     highlightTextColor = data.highlightTextColor || 'auto';
     archivedModules = new Set(data.archivedModules || []);
+    libraryShowTerms = data.libraryShowTerms !== false;
     shortcuts = restoreShortcuts(data.shortcuts,nodes);
     tabLimit = normalizeTabLimit(data.tabLimit);
     edit = null;
@@ -278,6 +294,7 @@ async function restoreWorkspace(data, databaseToken = null) {
     openTabs = [];
     pinnedTabs.clear();
     treeRoots = {};
+    termSections = {};
     treeScroll.clear();
     module = 'home';
     backStack = [];
@@ -329,6 +346,7 @@ function navigationLocation() {
     id: current,
     sub,
     treeRoot: treeRoots[current] || null,
+    navigationSection: termSections[current],
     folder: companyFolder,
     scroll: homeVisible ? workspaceScroll : $('scroll').scrollTop,
     list: { filter: { ...stockFilter }, page: stockPage },
@@ -383,19 +401,37 @@ async function go(id, options = {}) {
     await showHome();
     return;
   }
+  let preferredSection = options.navigationSection;
+  if (preferredSection === undefined && options.treeRoot !== undefined) {
+    preferredSection = 'library';
+  }
+  if (preferredSection === undefined && dictionaryNavigation() && !locatedTreePage) {
+    preferredSection = 'dictionary';
+  }
+  const nextTermSection = termNavigationSection(get(id), preferredSection);
+  const sectionChanged = nextTermSection && nextTermSection !== termSections[id];
   if (locatedTreePage && options.treeRoot !== undefined && id === current) {
     locatedTreePage = null;
     renderTree();
   }
   const folderChanged = id === 'companyLibrary' && options.folder && options.folder !== companyFolder;
   if (id === current && !folderChanged && !options.query && !options.sub && !options.refresh) {
-    if (options.treeRoot !== undefined && options.treeRoot !== (treeRoots[id] || null)) {
+    const rootChanged = options.treeRoot !== undefined && options.treeRoot !== (treeRoots[id] || null);
+    if (sectionChanged) {
+      rememberNavigation();
+      termSections[id] = nextTermSection;
+    }
+    if (rootChanged) {
       treeRoots[id] = options.treeRoot;
       if (options.treeRoot) {
         expanded.add(options.treeRoot);
       }
+    }
+    if (rootChanged || sectionChanged) {
       treeQuery = '';
+      renderNav();
       renderTree();
+      renderTop();
       scheduleSessionSave();
     }
     if (homeVisible) {
@@ -453,6 +489,9 @@ async function go(id, options = {}) {
     expanded.add(nextRoot);
   }
   current = id;
+  if (nextTermSection) {
+    termSections[id] = nextTermSection;
+  }
   if (isTerm(get(id))) {
     recordTermVisit(id);
   }
@@ -550,6 +589,9 @@ async function resumeWorkspace() {
   await persist([]);
 }
 function panelToggle(icon,action,label,control,visible,shortcut){return ib(icon,action,`${label}（⌘ ${shortcut}）`,`aria-controls="${control}" aria-pressed="${visible}"`)}
+function dictionaryNavigation() {
+  return current === 'dictionary' || termNavigationSection(get(current), termSections[current]) === 'dictionary';
+}
 function isTreeHidden() {
   if (locatedTreePage) {
     return false;
@@ -557,7 +599,7 @@ function isTreeHidden() {
   if (current === 'favorites') {
     return collections.treeHidden;
   }
-  return current === 'dictionary' ? dictionaryTreeHidden : treeHidden;
+  return dictionaryNavigation() ? dictionaryTreeHidden : treeHidden;
 }
 function syncPanelControls(){for(const [action,visible] of [['toggleNav',!navHidden],['toggleTree',!isTreeHidden()],['toggleInspector',inspectorOpen]]){const b=$('titlebar').querySelector(`[data-action="${action}"]`);if(b)b.setAttribute('aria-pressed',String(visible))}}
 function renderTop() {
@@ -571,9 +613,9 @@ function renderTop() {
     ${panelToggle('inspect','toggleInspector','显示或收起检查器','inspector',inspectorOpen,3)}
   </div>`;
   $('titlebar').innerHTML = `${store.native ? '<span class="window-controls-space" aria-hidden="true"></span>' : ''}
+    <button class="brand" data-action="${brandAction}" aria-label="${brandLabel}"><span class="brand-mark">${I('book')}</span><span>知研</span></button>
     ${ib('left',backAction,'返回',canGoBack ? '' : 'disabled')}
     ${ib('right','forward','前进',!homeVisible && forwardStack.length ? '' : 'disabled')}
-    <button class="brand" data-action="${brandAction}" aria-label="${brandLabel}"><span class="brand-mark">${I('book')}</span><span>知研</span></button>
     ${panels}<span class="spacer" data-window-drag></span>
     <button class="quicksearch" data-action="search">${I('search')}<span>搜索…</span><kbd>⌘ K</kbd></button>
     ${ib(dark ? 'sun' : 'moon','themeToggle','切换主题')}`;
@@ -581,7 +623,7 @@ function renderTop() {
 function renderNav() {
   $('nav').classList.toggle('hide', navHidden);
   let active = current;
-  if (isTerm(get(current))) {
+  if (dictionaryNavigation()) {
     active = 'dictionary';
   } else if (get(current)?.type === 'company' || ['allstocks','companyLibrary'].includes(current)) {
     active = 'companies';
@@ -594,7 +636,7 @@ function renderNav() {
     <div class="shortcut-row" data-shortcut-id="${E(page.id)}">
       <button class="nav-item ${current === page.id ? 'active' : ''}" data-action="shortcutGo:${E(page.id)}" title="${E(page.title)}">${I(page.icon)}<span>${E(page.title)}</span></button>
     </div>`).join('');
-  $('nav').innerHTML = `<div class="workspace"><div class="workspace-icon">${I('library')}</div><strong>知研</strong></div>
+  $('nav').innerHTML = `<button type="button" class="workspace" data-action="showHome" aria-label="知研首页"><span class="workspace-icon">${I('library')}</span><strong>知研</strong></button>
     <div class="nav-list nav-primary">${item('home','首页','home')}${item('favorites','收藏','star')}${item('recent','最近访问','clock')}${item('library','资料库','book')}${item('dictionary','词典','dictionary')}${item('companies','公司','building')}</div>
     <section class="shortcuts-section"><div class="shortcuts-heading"><span class="nav-label">快捷访问</span><span class="spacer"></span>${ib('plus','manageShortcuts','添加快捷访问')}</div>
       <div class="nav-list shortcut-list">${pinned}</div></section>
@@ -702,6 +744,10 @@ async function commitTreeMove(sourceId, targetId, position) {
 
 function treeRow(node, depth = 0, force = false) {
   const childPages = children(node.id);
+  if (!libraryShowTerms && isTerm(node) && locatedTreePage !== node.id) {
+    // 隐藏词条只改变展示；其下的普通页面仍能访问，不改写实际父级。
+    return childPages.map(child => treeRow(child, depth, force)).join('');
+  }
   const hasChildren = childPages.length > 0;
   const open = expanded.has(node.id) || force;
   const toggle = hasChildren
@@ -768,7 +814,7 @@ function treeViewLocation() {
   if (!located && current === 'favorites') {
     return { kind: 'favorites', root: null };
   }
-  if (located ? isTerm(located) : current === 'dictionary' || isTerm(get(current))) {
+  if (located ? termNavigationSection(located) === 'dictionary' : dictionaryNavigation()) {
     return { kind: 'dictionary', root: null };
   }
   let root = get(treeRoots[current]);
@@ -806,7 +852,8 @@ function renderTreeContents(location) {
   }
   const root = location.root;
   const companyMode = location.kind === 'companies';
-  const visiblePages = root ? all().filter(node => ancestor(node.id,root.id)) : all();
+  const scopedPages = root ? all().filter(node => ancestor(node.id,root.id)) : all();
+  const visiblePages = scopedPages.filter(node => libraryShowTerms || !isTerm(node) || node.id === locatedTreePage);
   let content;
   if (companyMode) {
     content = companyNavigation();
@@ -819,7 +866,7 @@ function renderTreeContents(location) {
     content = libraryRoots().map(node => treeRow(node)).join('');
   }
   let title = '资料库';
-  let tools = ib('plus','new','新建页面')+ib('more','manageLibrary','管理目录');
+  let tools = ib('plus','new','新建页面')+ib('more','treeMenu','目录操作');
   if (companyMode) {
     title = '公司';
     tools = ib('import','import','导入公司名单');
@@ -860,6 +907,7 @@ function enforceTabLimit() {
     if (!retained.has(id)) {
       chainLocations.delete(id);
       delete treeRoots[id];
+      delete termSections[id];
     }
   }
   openTabs = remaining;
@@ -890,6 +938,7 @@ async function closeTabs(anchor, mode = 'current') {
   for (const id of plan.closing) {
     chainLocations.delete(id);
     delete treeRoots[id];
+    delete termSections[id];
   }
   if (plan.current !== current) {
     await hydrateHistory(plan.current);
@@ -1078,7 +1127,7 @@ function locatePageInTree(id) {
   sideFocusMode = false;
   locatedTreePage = id;
   treeHidden = false;
-  treeQuery = isTerm(node) ? node.title : '';
+  treeQuery = termNavigationSection(node) === 'dictionary' ? node.title : '';
   pathFor(id).forEach(parent => expanded.add(parent.id));
   if (node.type === 'company') {
     revealCompanyFolder(node.industry);
@@ -1726,7 +1775,7 @@ function renderArticle(node) {
     tabs.splice(1,0,['chain','产业结构']);
   }
   const header = head(node)+subTabs(tabs);
-  if (isTerm(node)) {
+  if (isTerm(node) && dictionaryNavigation()) {
     return renderTerm(node);
   }
   if (sub === 'chain' && node.type === 'chain') {
@@ -1779,8 +1828,7 @@ function dictionaryRows(pages, key) {
   return pages.slice(0, limit).map(node => dictionaryRow(node)).join('')
     + (pages.length > limit ? btn('显示更多','dictionaryMore:'+key,'','plain') : '');
 }
-function dictionaryResults() {
-  const terms = dictionaryTerms();
+function dictionaryResults(terms, groups) {
   if (!terms.length) {
     const emptyLabels = { all:'还没有词条', favorites:'还没有收藏的词条', recent:'还没有查看过词条' };
     return `<div class="dictionary-empty">${dictionaryQuery || dictionaryDomain ? '没有匹配的词条' : emptyLabels[dictionaryView]}</div>`;
@@ -1788,7 +1836,7 @@ function dictionaryResults() {
   if (dictionaryQuery.trim() || dictionaryView === 'recent') {
     return dictionaryRows(terms, 'results');
   }
-  return dictionaryGroups(terms).map(group => {
+  return groups.map(group => {
     const limit = dictionaryLimits.get(group.letter) || 60;
     return `<section class="dictionary-section" aria-labelledby="dictionary-group-${group.letter}">
       <h2 id="dictionary-group-${group.letter}" data-dictionary-letter="${group.letter}" tabindex="-1">${group.letter}</h2>
@@ -1796,19 +1844,21 @@ function dictionaryResults() {
       ${group.entries.length > limit ? btn('显示更多','dictionaryMore:'+group.letter,'','plain') : ''}</section>`;
   }).join('');
 }
-function dictionaryAlphabet() {
+function dictionaryAlphabet(groups) {
   if (!dictionaryAlphabetVisible()) {
     return '';
   }
-  const letters = new Set(dictionaryGroups(dictionaryTerms()).map(group => group.letter));
+  const letters = new Set(groups.map(group => group.letter));
   return dictionaryLetters.map(letter => `<button data-action="dictionaryLetter:${letter}" aria-label="跳到 ${letter}" ${letters.has(letter) ? '' : 'disabled'}>${letter}</button>`).join('');
 }
 function renderDictionaryResults() {
   const scroll = $('scroll').scrollTop;
-  $('dictionaryResults').innerHTML = dictionaryResults();
-  $('dictionaryAlphabet').innerHTML = dictionaryAlphabet();
+  const terms = dictionaryTerms();
+  const groups = dictionaryAlphabetVisible() ? dictionaryGroups(terms) : [];
+  $('dictionaryResults').innerHTML = dictionaryResults(terms, groups);
+  $('dictionaryAlphabet').innerHTML = dictionaryAlphabet(groups);
   $('dictionaryAlphabet').hidden = !dictionaryAlphabetVisible();
-  $('dictionaryCount').textContent = dictionaryTerms().length + ' 个词条';
+  $('dictionaryCount').textContent = terms.length + ' 个词条';
   for (const button of $('dictionaryViews').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.action === 'dictionaryView:'+dictionaryView));
   }
@@ -1852,22 +1902,36 @@ function updateDictionaryLetter() {
     dictionaryLetter = headings.at(-1).dataset.dictionaryLetter;
   }
   for (const button of $('dictionaryAlphabet').querySelectorAll('button')) {
-    button.setAttribute('aria-current', String(button.dataset.action === 'dictionaryLetter:'+dictionaryLetter));
+    const active = String(button.dataset.action === 'dictionaryLetter:'+dictionaryLetter);
+    if (button.getAttribute('aria-current') !== active) {
+      button.setAttribute('aria-current', active);
+    }
   }
+}
+function scheduleDictionaryLetterUpdate() {
+  if (dictionaryScrollFrame !== null) {
+    return;
+  }
+  dictionaryScrollFrame = requestAnimationFrame(() => {
+    dictionaryScrollFrame = null;
+    updateDictionaryLetter();
+  });
 }
 function renderDictionary() {
   const domains = [...new Set(all().filter(isTerm).map(node => node.props.term_domain).filter(Boolean))].sort();
   if (!domains.includes(dictionaryDomain)) {
     dictionaryDomain = '';
   }
+  const terms = dictionaryTerms();
+  const groups = dictionaryAlphabetVisible() ? dictionaryGroups(terms) : [];
   return `<div class="page-head"><h1>词典</h1>${btn('新建词条','newTerm','plus','btn primary')}</div>
     <div class="dictionary-controls" id="dictionaryControls">
       <div class="dictionary-search"><input class="input" id="dictionaryQuery" placeholder="搜索词条、别名或释义" aria-label="搜索词条" value="${E(dictionaryQuery)}">
       <select id="dictionaryDomain" aria-label="词条领域"><option value="">全部领域</option>${domains.map(domain => `<option value="${E(domain)}" ${dictionaryDomain === domain ? 'selected' : ''}>${E(domain)}</option>`).join('')}</select></div>
-      <div class="dictionary-toolbar"><div class="dictionary-views" id="dictionaryViews" role="group" aria-label="词条范围">${[['all','全部'],['favorites','收藏'],['recent','最近']].map(([view,label]) => `<button data-action="dictionaryView:${view}" aria-pressed="${dictionaryView === view}">${label}</button>`).join('')}</div><small id="dictionaryCount">${dictionaryTerms().length} 个词条</small></div>
-      <nav class="dictionary-alphabet" id="dictionaryAlphabet" aria-label="词典字母导航" ${dictionaryAlphabetVisible() ? '' : 'hidden'}>${dictionaryAlphabet()}</nav>
+      <div class="dictionary-toolbar"><div class="dictionary-views" id="dictionaryViews" role="group" aria-label="词条范围">${[['all','全部'],['favorites','收藏'],['recent','最近']].map(([view,label]) => `<button data-action="dictionaryView:${view}" aria-pressed="${dictionaryView === view}">${label}</button>`).join('')}</div><small id="dictionaryCount">${terms.length} 个词条</small></div>
+      <nav class="dictionary-alphabet" id="dictionaryAlphabet" aria-label="词典字母导航" ${dictionaryAlphabetVisible() ? '' : 'hidden'}>${dictionaryAlphabet(groups)}</nav>
     </div>
-    <div id="dictionaryResults">${dictionaryResults()}</div>`;
+    <div id="dictionaryResults">${dictionaryResults(terms, groups)}</div>`;
 }
 function renderTerm(node) {
   const tabs = [['overview','释义'],['relations','关联知识'],['history','历史']];
@@ -2283,6 +2347,7 @@ function renderStatus() {
 }
 
 function render() {
+  importRefresh.cancel();
   termPopover.close();
   setTheme();
   renderTop();
@@ -2742,6 +2807,9 @@ async function deleteNode(id) {
     nodes[identifier].deleted = true;
   }
   openTabs = openTabs.filter(identifier => !removed.has(identifier));
+  for (const id of removed) {
+    delete termSections[id];
+  }
   pinnedTabs = new Set([...pinnedTabs].filter(identifier => !removed.has(identifier)));
   treeRoots = restoreTreeRoots(treeRoots,nodes,openTabs);
   if (!validCompanyFolder(companyFolder,nodes)) {
@@ -3034,9 +3102,9 @@ case 'shortcutGo':
   break;
 case 'tabGo':
   closeModal();
-  await go(arg,{treeRoot:treeRoots[arg] || null});
+  await go(arg,{treeRoot:treeRoots[arg] || null,navigationSection:termSections[arg]});
   break;
-case 'searchGo':{const query=searchQuery;closeModal();await go(arg,{query});break;}
+case 'searchGo':{const query=searchQuery;closeModal();await go(arg,{query,navigationSection:termNavigationSection(get(arg))});break;}
 case 'searchMore':searchResults(searchQuery,true);break;
 case 'module':
   closeModal();
@@ -3050,7 +3118,7 @@ case 'toggleTree': {
     if (collections.treeHidden !== hidden) {
       collections.toggleTree();
     }
-  } else if (current === 'dictionary') {
+  } else if (dictionaryNavigation()) {
     dictionaryTreeHidden = hidden;
   } else {
     treeHidden = hidden;
@@ -3134,11 +3202,26 @@ case 'confirmNew':{let title=$('newTitle').value.trim();if(!title){toast('请输
 case 'pageMeta':closeModal();metaOpen();break;
 case 'saveMeta':{let title=$('metaTitle').value.trim();if(!title){toast('标题不能为空');break}snapshot(n,'修改页面信息');n.title=title;n.status=$('metaStatus').value;n.tags=$('metaTags').value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);persist([n.id]);closeModal();render();toast('页面信息已保存');break}
 case 'pageMenu':pageMenu();break;
-case 'treeMenu':modal('目录操作',`<div class="panel"><button class="list-row" data-action="new">${I('plus')}新建知识</button><button class="list-row" data-action="expandAll">${I('tree')}展开当前目录全部子页</button><button class="list-row" data-action="collapseAll">${I('folder')}折叠全部目录</button></div>`);break;
+case 'treeMenu':
+  modal('目录操作', `<div class="panel">
+    <button class="list-row" data-action="new">${I('plus')}新建知识</button>
+    <button class="list-row" data-action="toggleLibraryTerms">${I('dictionary')}${libraryShowTerms ? '不显示词条' : '显示条目与词条'}</button>
+    <button class="list-row" data-action="expandAll">${I('tree')}展开当前目录全部子页</button>
+    <button class="list-row" data-action="collapseAll">${I('folder')}折叠全部目录</button>
+    <button class="list-row" data-action="manageLibrary">${I('settings')}管理目录</button>
+  </div>`);
+  break;
+case 'toggleLibraryTerms':
+  await autosave.flush();
+  libraryShowTerms = !libraryShowTerms;
+  closeModal();
+  renderTree();
+  await persist([]);
+  break;
 case 'expandAll': {
   const root = treeRoots[current];
   for (const node of all()) {
-    if (root ? ancestor(node.id,root) : getModule(node.id) === module) {
+    if (!root || ancestor(node.id,root)) {
       expanded.add(node.id);
     }
   }
@@ -3777,7 +3860,7 @@ document.addEventListener('keydown', event => {
     dispatch('toggleFocus');
   } else if (modifier && key === 'n') {
     event.preventDefault();
-    if (current === 'dictionary' || isTerm(get(current))) {
+    if (dictionaryNavigation()) {
       openTermDialog();
     } else {
       openNew();
@@ -3903,6 +3986,7 @@ restoreCompanyPosition();
 $('scroll').scrollTop = restoredSession.scroll;
 updateDictionaryLetter();
 $('scroll').addEventListener('scroll', () => {
+  importRefresh.onScroll();
   if (!homeVisible) {
     workspaceScroll = $('scroll').scrollTop;
     if ((current === 'allstocks' || sub === 'stocks') && !restoreCompanyScroll) {
@@ -3913,11 +3997,12 @@ $('scroll').addEventListener('scroll', () => {
     }
     if (current === 'dictionary') {
       dictionaryScroll = workspaceScroll;
-      updateDictionaryLetter();
+      scheduleDictionaryLetterUpdate();
     }
     scheduleSessionSave();
   }
 }, { passive: true });
+$('tree').addEventListener('scroll', () => importRefresh.onScroll(), { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') autosave.flush().catch(() => {});
 });
@@ -3960,8 +4045,12 @@ const knowledgeApi = createKnowledgeApi({
     } finally {
       apiWriting = false;
     }
-    render();
-    $('scroll').scrollTop = scroll;
+    if (dictionaryNavigation()) {
+      importRefresh.request();
+    } else {
+      render();
+      $('scroll').scrollTop = scroll;
+    }
   },
 });
 await store.onKnowledgeRequest?.(knowledgeApi);

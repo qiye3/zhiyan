@@ -51,6 +51,8 @@ mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: in
 .titlebar .panel-controls { border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 0 0 8px; gap: 3px; background: transparent; }
 .titlebar .panel-controls .icon-btn { width: 27px; height: 27px; }
 .nav { width: 164px; }
+.nav .workspace { width: 100%; text-align: left; color: var(--ink); }
+.nav .workspace:hover { color: var(--accent); }
 .tree { width: 224px; }
 
 /* 首页覆盖工作区，后台文档与编辑器仍保留在原位置。 */

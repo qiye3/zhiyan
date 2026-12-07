@@ -1,6 +1,6 @@
 import { validCompanyFolder } from './research-groups.js';
 import { limitOpenTabs, sortPinnedTabs } from './tabs.js';
-import { restoreTreeRoots } from './navigation-tree.js';
+import { restoreTreeRoots, restoreTermSections } from './navigation-tree.js';
 
 export const virtualPages = ['home', 'library', 'favorites', 'recent', 'settings', 'trash', 'allstocks', 'companyLibrary', 'dictionary'];
 
@@ -31,6 +31,7 @@ export function restoreSession(saved, nodes, width, tabLimit = 3) {
     openTabs: limitedTabs,
     pinnedTabs,
     treeRoots: restoreTreeRoots(saved?.treeRoots,nodes,limitedTabs),
+    termSections: restoreTermSections(saved?.termSections,nodes,limitedTabs),
     expanded: uniquePages(saved?.expanded),
     navHidden: boolean('navHidden', width < 620),
     treeHidden: boolean('treeHidden', width < 620),

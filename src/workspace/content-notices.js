@@ -3,25 +3,49 @@ export function createContentNotices(nodes, onChange, duration = 2600) {
     .filter(node => node.body.trim() || node.hasContentHistory || node.history.some(revision => revision.body.trim()))
     .map(node => node.id));
   const notices = new Set();
+  const expirations = new Map();
+  let timer = null;
+
+  function scheduleExpiration() {
+    clearTimeout(timer);
+    if (!expirations.size) {
+      timer = null;
+      return;
+    }
+    const next = Math.min(...expirations.values());
+    timer = setTimeout(expireNotices, Math.max(0, next - Date.now()));
+  }
+
+  function expireNotices() {
+    const now = Date.now();
+    for (const [id, expiration] of expirations) {
+      if (expiration <= now) {
+        notices.delete(id);
+        expirations.delete(id);
+      }
+    }
+    onChange();
+    scheduleExpiration();
+  }
 
   return {
     has: identifier => notices.has(identifier),
-    observe(savedNodes) {
+    observe(savedNodes, identifiers = Object.keys(savedNodes)) {
       let changed = false;
-      for (const node of Object.values(savedNodes)) {
-        if (node.deleted || introduced.has(node.id) || !node.body.trim()) {
+      const expiration = Date.now() + duration;
+      for (const id of identifiers) {
+        const node = savedNodes[id];
+        if (!node || node.deleted || introduced.has(node.id) || !node.body.trim()) {
           continue;
         }
         introduced.add(node.id);
         notices.add(node.id);
         changed = true;
-        setTimeout(() => {
-          notices.delete(node.id);
-          onChange();
-        }, duration);
+        expirations.set(node.id, expiration);
       }
       if (changed) {
         onChange();
+        scheduleExpiration();
       }
     },
   };

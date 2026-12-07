@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initial } from '../src/seed.js';
-import { withinTree, restoreTreeRoots } from '../src/workspace/navigation-tree.js';
+import { withinTree, restoreTreeRoots, termNavigationSection, restoreTermSections } from '../src/workspace/navigation-tree.js';
 import { restoreSession } from '../src/workspace/session.js';
 
 test('a scoped tree includes its root and descendants without sibling categories', () => {
@@ -27,4 +27,18 @@ test('session recovery retains roots only for the tabs surviving the configured 
     treeRoots:{macro:'macro',market:'market',equipment:'equipment'},
   },initial,1400,2);
   assert.deepEqual(session.treeRoots,{market:'market',equipment:'equipment'});
+});
+
+test('term metadata does not override the directory used to open a page', () => {
+  const nested = { parent: 'algorithms', props: { term_entry: '1' } };
+  const standalone = { parent: null, props: { term_entry: '1' } };
+  assert.equal(termNavigationSection(nested), 'library');
+  assert.equal(termNavigationSection(nested, 'dictionary'), 'dictionary');
+  assert.equal(termNavigationSection(standalone), 'dictionary');
+  assert.equal(termNavigationSection(standalone, 'library'), 'library');
+  assert.equal(termNavigationSection({ parent: 'algorithms', props: {} }, 'dictionary'), null);
+  const nodes = { nested, standalone, ordinary: { parent: 'algorithms', props: {} } };
+  assert.deepEqual(restoreTermSections({ nested: 'dictionary', standalone: 'invalid' }, nodes, ['nested', 'standalone', 'ordinary']), {
+    nested: 'dictionary', standalone: 'dictionary',
+  });
 });
