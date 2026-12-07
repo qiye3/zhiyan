@@ -14,6 +14,7 @@ import './theme.css';
 import './workspace/panes.css';
 import './workspace/dictionary.css';
 import './workspace/discovery.css';
+import './ai/ai.css';
 
 function App() {
   const container = useRef<HTMLDivElement>(null);

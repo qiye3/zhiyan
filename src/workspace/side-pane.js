@@ -274,6 +274,11 @@ export function createSidePane(elements, options) {
     open,
     close,
     action,
+    getSelection: () => editor?.getSelection(),
+    replaceRange: (from, to, text) => editor?.replaceRange(from, to, text),
+    get body() {
+      return location?.editing ? draft : options.getNode(location?.id)?.body;
+    },
     flushImages: () => editor?.flushImages(),
     async editFlowchart(position) {
       if (!location?.editing) {

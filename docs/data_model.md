@@ -178,3 +178,10 @@ schema 仍为 2。`session.sidePane` 可选，保存右栏的 `id`、`editing`�
 ## 0.7.0 词条
 
 词条沿用页面记录（新建时 type=article、parent=null），`props.term_entry="1"` 表示加入词典，`term_aliases` 为换行分隔的别名，`term_definition` 为简释，`term_domain` 为可选领域。全部为字符串，遵循已有属性校验。详细说明使用 body_md，关联使用 relations；已有页面转为词条不更改类型、ID、父级或正文，历史保留转换前属性。`dictionaryRecent` 为最近查看的词条 ID 列表。原有 SQLite、JSON 备份及增量提交完整保留这些字段，schema 仍为 2。
+
+
+## 0.9.0 · AI 会话（schema 4）
+
+新增 `ai_settings(singleton, payload_json)` 和 `ai_conversations(id, title, updated_at, payload_json)`。会话保留消息、来源、上下文、关联页面与草稿，与页面自动保存队列分离；启动仅加载会话标题索引，打开会话时读取正文。
+
+API 密钥保存在 macOS 钥匙串，不进入以上表。SQLite 整库备份和恢复包含 AI 表；原有工作区 JSON 结构不变，仍只导出笔记与原工作区设置。schema 1–3 升级前创建备份，schema 4 不重复升级。

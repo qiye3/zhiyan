@@ -17,6 +17,7 @@ export const shell = `
     </main>
     <aside class="inspector hide" id="inspector"></aside>
   </div>
+  <aside class="ai-panel" id="aiPanel" aria-label="知研 AI 助手" hidden></aside>
   <footer class="statusbar" id="statusbar"></footer>
 </div>
 <div id="modalRoot"></div><div id="toastRoot"></div>

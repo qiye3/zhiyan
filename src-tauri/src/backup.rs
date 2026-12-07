@@ -56,7 +56,7 @@ pub fn preview(path: &Path) -> Result<serde_json::Value, String> {
     let version: i64 = source
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|error| error.to_string())?;
-    if !(1..=3).contains(&version) {
+    if !(1..=4).contains(&version) {
         return Err("不支持的数据库备份版本".into());
     }
     let state = crate::storage::load(&source)?
@@ -160,6 +160,8 @@ fn replace_tables(database: &mut Connection, expected_epoch: u64) -> Result<(), 
         .map_err(|error| error.to_string())?;
     // 先清子表，避免删除节点时的级联操作影响恢复中的记录。
     let tables = [
+        "ai_conversations",
+        "ai_settings",
         "image_assets",
         "node_properties",
         "securities",

@@ -86,7 +86,7 @@ mod tests {
         }), 0).unwrap();
         let original = crate::storage::load(&database).unwrap().state.unwrap();
         database
-            .execute_batch("DROP TABLE image_assets; PRAGMA user_version=2;")
+            .execute_batch("DROP TABLE ai_conversations; DROP TABLE ai_settings; DROP TABLE image_assets; PRAGMA user_version=2;")
             .unwrap();
         drop(database);
         let mut database = crate::storage::open(&database_path).unwrap();

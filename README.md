@@ -1,6 +1,10 @@
 # 2026-11-28 · 知研
 
-个人使用的 macOS 本地投资研究笔记库。当前主应用为 0.8.17，固定安装在 `~/Applications/知研.app`，核心功能离线运行。
+个人使用的 macOS 本地投资研究笔记库。当前主应用为 0.9.0，固定安装在 `~/Applications/知研.app`，核心功能离线运行。
+
+## AI 工作区
+
+顶栏 AI 图标打开最右侧独立面板，可与两篇文档共存。阅读或编辑时选中文字，右键“问 AI”或按 ⌘ / Ctrl + J；支持本机 Codex 账号、DeepSeek、OpenAI 与兼容 API。会话可关联多篇笔记、检索知识库和联网搜索，回答保留公式与代码，来源区分库内与网页。修改先预览，可替换、插入、追加或新建笔记，正文修改可撤销。API 密钥保存在 macOS 钥匙串。连接与使用见 [AI 工作区说明](docs/ai.md)。
 
 ## 日常使用
 
@@ -72,7 +76,7 @@
 
 ## 保存与恢复
 
-正式库：`~/Library/Application Support/local.zhiyan.knowledge/knowledge.sqlite`。Markdown、历史、目录和设置使用 SQLite 保存，schema 3 按变更页面事务写入。
+正式库：`~/Library/Application Support/local.zhiyan.knowledge/knowledge.sqlite`。Markdown、历史、目录和设置使用 SQLite 保存，schema 4 按变更页面事务写入。
 
 “设置与数据”集中提供 SQLite 备份、恢复、文件导入及回收站，也可直接打开备份目录。SQLite 备份包含图片原始内容；Markdown 和 JSON 兼容导出保留本地图片引用，跨设备迁移图片请使用 SQLite 备份。备份在应用数据目录的 `backups/`，恢复前自动保留当前库到 `recovery/`。JSON 兼容导出位于“高级选项”，旧 JSON 仍可导入。
 

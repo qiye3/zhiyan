@@ -1,3 +1,5 @@
+import { createAiWorkspace } from '../ai/panel.js';
+import { captureContext } from '../ai/context.js';
 import { createTreeScrollMemory } from '../workspace/tree-scroll.js';
 import { renderIcon } from '../workspace/icons.js';
 import { planTabClose, tabsToClose, normalizeTabLimit, limitOpenTabs, sortPinnedTabs } from '../workspace/tabs.js';
@@ -67,6 +69,8 @@ let formulaSnippets = persisted.formulaSnippets || structuredClone(personalMathS
 let customAttrs = persisted.customAttrs || [];
 let dark = !!persisted.dark;
 let sidePane = null;
+let ai = null;
+let pendingAiContext = null;
 let activePane = 'main';
 let locatedTreePage = null;
 let sideFocusMode = persisted.session?.focusPane === 'side';
@@ -241,6 +245,7 @@ async function restoreWorkspace(data, databaseToken = null) {
   if (!(await finishEdit(true))) {
     return;
   }
+  await ai.flush(true);
   await sidePane.close();
   restoring = true;
   saving = true;
@@ -299,6 +304,7 @@ async function restoreWorkspace(data, databaseToken = null) {
     module = 'home';
     backStack = [];
     forwardStack = [];
+    await ai.reload();
     render();
     await persist();
     modal('恢复完成', `<p>${store.native ? '原知识库备份已保存，可通过「设置 → 恢复备份」恢复。' : '原知识库备份已保存，可通过「导入知识」恢复。'}</p><p class="section-text">${E(restored.backupPath)}</p>`, btn('关闭','closeModal'));
@@ -618,6 +624,7 @@ function renderTop() {
     ${ib('right','forward','前进',!homeVisible && forwardStack.length ? '' : 'disabled')}
     ${panels}<span class="spacer" data-window-drag></span>
     <button class="quicksearch" data-action="search">${I('search')}<span>搜索…</span><kbd>⌘ K</kbd></button>
+    ${ib('network','toggleAi','知研 AI（⌘ / Ctrl + J）',`aria-pressed="${!!ai?.opened}"`)}
     ${ib(dark ? 'sun' : 'moon','themeToggle','切换主题')}`;
 }
 function renderNav() {
@@ -1092,6 +1099,96 @@ function currentPageItems(pane) {
   });
 }
 
+function captureAiContext(pane = activePane) {
+  const context = readingContext(pane);
+  if (homeVisible || !context.node) {
+    return null;
+  }
+  const body = aiBodyFor(context.id);
+  let from = 0;
+  let to = 0;
+  if (context.editing) {
+    [from, to] = pane === 'side' ? sidePane.getSelection() : markdownEditor.getSelection();
+  } else {
+    const document = context.page.querySelector('.doc');
+    const selection = document && readingSelection(document, window.getSelection());
+    if (selection) {
+      from = Math.min(...selection.ranges.map(range => range.from));
+      to = Math.max(...selection.ranges.map(range => range.to));
+    } else if (document) {
+      const top = context.scroll.getBoundingClientRect().top;
+      const visible = [...document.querySelectorAll('[data-md-from]')].find(element => element.getBoundingClientRect().bottom > top + 30);
+      from = Number(visible?.dataset.mdFrom || 0);
+      to = from;
+    }
+  }
+  return captureContext(context.node, body, from, to, pane);
+}
+
+function aiBodyFor(id) {
+  if (edit && current === id) {
+    return edit.draft;
+  }
+  if (sidePane.editingId === id) {
+    return sidePane.body;
+  }
+  return get(id)?.body;
+}
+
+async function applyAiWrite({ context, operation, plan, title, parent }) {
+  if (restoring || apiWriting || treeMoveBusy) {
+    throw new Error('请等待当前知识库操作完成');
+  }
+  await autosave.flush();
+  if (operation === 'new') {
+    if (!title || !get(parent) || get(parent).deleted) {
+      throw new Error('请填写标题并选择有效目录');
+    }
+    const id = uid();
+    nodes[id] = { id, title, parent, type: 'note', body: plan.body, status: '初步研究', tags: [], props: {}, relations: [], history: [] };
+    try {
+      await persist([id]);
+    } catch (error) {
+      delete nodes[id];
+      throw error;
+    }
+    await go(id);
+    return;
+  }
+  const node = get(context.id);
+  if (!node || node.deleted || aiBodyFor(node.id) !== context.body) {
+    throw new Error('笔记已变化，请重新打开修改预览');
+  }
+  if (edit && current === node.id) {
+    markdownEditor.replaceRange(plan.from, plan.to, plan.insert);
+    await autosave.flush();
+    return;
+  }
+  if (sidePane.editingId === node.id) {
+    sidePane.replaceRange(plan.from, plan.to, plan.insert);
+    await autosave.flush();
+    return;
+  }
+  await hydrateHistory(node.id);
+  const previous = node.body;
+  snapshot(node, '应用 AI 修改前');
+  node.body = plan.body;
+  try {
+    await persist([node.id]);
+  } catch (error) {
+    node.body = previous;
+    node.history.shift();
+    throw error;
+  }
+  readingHistory.record(node.id, previous, node.body, 'AI 修改');
+  if (current !== node.id && sidePane.id !== node.id) {
+    await go(node.id);
+  } else {
+    const context = readingContext(sidePane.id === node.id ? 'side' : 'main');
+    refreshReadingBody(node.id, readingPosition(context), context);
+  }
+}
+
 function openPageMenu(event) {
   const container = event.target.closest('#page, #sidePane');
   const pane = container?.id === 'sidePane' ? 'side' : 'main';
@@ -1099,7 +1196,8 @@ function openPageMenu(event) {
   if (!container || homeVisible || !context.node || event.target.closest('input,textarea,select')) {
     return false;
   }
-  const items = [];
+  pendingAiContext = captureAiContext(pane);
+  const items = [{ label: '问 AI', action: 'askAi' }];
   const selection = window.getSelection();
   const selectedRange = context.editing && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
   if (context.editing) {
@@ -1242,6 +1340,7 @@ function openReadingMenu(event) {
   }
   const browserSelection = window.getSelection();
   const selection = readingSelection(container, browserSelection);
+  pendingAiContext = captureAiContext(pane);
   const selectedText = browserSelection.toString().trim();
   if (selectedText && container.contains(browserSelection.anchorNode) && container.contains(browserSelection.focusNode)) {
     pendingTermLookup = { text: selectedText, sourceId: context.id, bounds: browserSelection.getRangeAt(0).getBoundingClientRect() };
@@ -1249,7 +1348,7 @@ function openReadingMenu(event) {
     pendingTermLookup = null;
   }
   pendingReadingSelection = selection ? { ...selection, pane, id: context.id, body: context.node.body } : null;
-  const items = [];
+  const items = [{ label: '问 AI', action: 'askAi' }];
   if (selection) {
     items.push({ label: '复制', action: 'copyReadingSelection' });
     if (!pageIsEditing(context.id) && selection.ranges.some(range => !range.highlighted)) {
@@ -1263,10 +1362,10 @@ function openReadingMenu(event) {
     items.push({ label: '查词', action: 'lookupSelectedTerm' });
   }
   if (!pageIsEditing(context.id) && readingHistory.plan(context.id, context.node.body, 'undo')) {
-    items.push({ label: '撤销高亮', action: 'readingUndo:' + pane });
+    items.push({ label: '撤销' + readingHistory.plan(context.id, context.node.body, 'undo').entry.label, action: 'readingUndo:' + pane });
   }
   if (!pageIsEditing(context.id) && readingHistory.plan(context.id, context.node.body, 'redo')) {
-    items.push({ label: '重做高亮', action: 'readingRedo:' + pane });
+    items.push({ label: '重做' + readingHistory.plan(context.id, context.node.body, 'redo').entry.label, action: 'readingRedo:' + pane });
   }
   const pageItems = currentPageItems(pane);
   pageItems[0].separatorBefore = items.length > 0;
@@ -1324,7 +1423,7 @@ async function undoReadingHighlight(direction, pane = 'main') {
   }
   const position = readingPosition(context);
   const previous = node.body;
-  snapshot(node, direction === 'undo' ? '撤销阅读高亮' : '重做阅读高亮');
+  snapshot(node, (direction === 'undo' ? '撤销' : '重做') + plan.entry.label);
   node.body = plan.body;
   try {
     await persist([node.id]);
@@ -2932,6 +3031,15 @@ async function action(actionName) {
     $('page').querySelector('.format-menu')?.removeAttribute('open');
   }
   switch (kind) {
+case 'toggleAi':
+  ai.toggle();
+  break;
+case 'askAi':
+  ai.ask(pendingAiContext || captureAiContext());
+  pendingAiContext = null;
+  pendingReadingSelection = null;
+  window.getSelection().removeAllRanges();
+  break;
 case 'pageAction':
   await pageAction(arg);
   break;
@@ -3806,6 +3914,12 @@ document.addEventListener('keydown', event => {
   }
   const modifier = event.metaKey || event.ctrlKey;
   const key = event.key.toLowerCase();
+  if (modifier && key === 'j' && !$('modalRoot').children.length) {
+    event.preventDefault();
+    ai.ask(captureAiContext());
+    window.getSelection().removeAllRanges();
+    return;
+  }
   const creationField = ['newTitle', 'termTitle', 'termAliases', 'directoryTitle'].includes(event.target.id);
   // 中文候选确认不能同时创建页面；229 覆盖 WebKit 的组合输入事件。
   if (event.key === 'Enter' && creationField && !modifier && !event.shiftKey
@@ -3975,6 +4089,15 @@ sidePane = createSidePane({ pane: $('sidePane'), divider: $('paneDivider'), work
 if (savedSidePane) {
   await hydrateHistory(savedSidePane.id);
 }
+ai = await createAiWorkspace({
+  store, escape: E, icon: I, markdown: md, toast, createId: uid,
+  pages: all,
+  getNode: get,
+  bodyFor: aiBodyFor,
+  capture: captureAiContext,
+  openPage: (id, query) => go(id, { query }),
+  applyWrite: applyAiWrite,
+});
 await applyUiZoom(uiZoom, store);
 await hydrateHistory(current);
 if (get(current)) module = getModule(current);
@@ -4066,6 +4189,7 @@ await store.guardClose?.(async () => {
   }
   try {
     await zoomUpdate;
+    await ai.flush(true);
     await autosave.flush();
     await persist([]);
     return true;

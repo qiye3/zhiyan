@@ -20,16 +20,16 @@ fn err(error: impl std::fmt::Display) -> String {
 pub fn open(path: &Path) -> Result<Connection> {
     let database = Connection::open(path).map_err(err)?;
     let version = schema_version(&database)?;
-    if version > 3 {
+    if version > 4 {
         return Err("数据库版本高于当前应用，请使用更新版本。".into());
     }
-    if version == 1 || version == 2 {
+    if (1..4).contains(&version) {
         crate::backup::check(&database)?;
         let directory = path
             .parent()
             .ok_or("数据库目录无效")?
             .join("upgrade-backups");
-        crate::backup::create(&database, &directory, "before-schema-3-")?;
+        crate::backup::create(&database, &directory, "before-schema-4-")?;
     }
     initialize(&database)?;
     Ok(database)
@@ -43,7 +43,7 @@ fn schema_version(database: &Connection) -> Result<i64> {
 
 fn initialize(database: &Connection) -> Result<()> {
     let version = schema_version(database)?;
-    if version > 3 {
+    if version > 4 {
         return Err("数据库版本高于当前应用，请使用更新版本。".into());
     }
     database
@@ -52,7 +52,7 @@ fn initialize(database: &Connection) -> Result<()> {
     database
         .execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
         .map_err(err)?;
-    if version == 3 {
+    if version == 4 {
         return Ok(());
     }
     let transaction = database.unchecked_transaction().map_err(err)?;
@@ -73,7 +73,10 @@ fn initialize(database: &Connection) -> Result<()> {
             }
         }
     }
-    transaction.execute_batch(include_str!("../migrations/003_images.sql")).map_err(err)?;
+    if version < 3 {
+        transaction.execute_batch(include_str!("../migrations/003_images.sql")).map_err(err)?;
+    }
+    transaction.execute_batch(include_str!("../migrations/004_ai.sql")).map_err(err)?;
     crate::backup::check(&transaction)?;
     transaction.commit().map_err(err)
 }

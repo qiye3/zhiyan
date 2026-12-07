@@ -75,7 +75,7 @@ fn custom_library_directories_save_move_and_restart() {
     assert!(restored["nodes"]["custom_root"]["parent"].is_null());
     assert!(restored["nodes"]["custom_child"]["parent"].is_null());
     assert_eq!(restored["nodes"]["industry"], original["nodes"]["industry"]);
-    assert_eq!(schema_version(&database).unwrap(), 3);
+    assert_eq!(schema_version(&database).unwrap(), 4);
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn invalid_payloads_cannot_replace_existing_research() {
         assert!(save(&mut database, payload, 1).is_err(), "{field}");
         assert_eq!(load(&database).unwrap().state.unwrap(), original);
     }
-    database.pragma_update(None, "user_version", 4).unwrap();
+    database.pragma_update(None, "user_version", 5).unwrap();
     assert!(initialize(&database).is_err());
 }
 
@@ -206,7 +206,7 @@ fn legacy_sqlite_and_json_are_lossless_and_migration_is_repeat_safe() {
     .unwrap();
     let expected = legacy_fixture();
     let database = open(&path).unwrap();
-    assert_eq!(schema_version(&database).unwrap(), 3);
+    assert_eq!(schema_version(&database).unwrap(), 4);
     assert_eq!(load(&database).unwrap().state.unwrap(), expected);
     assert_eq!(load(&database).unwrap().epoch, 7);
     assert_eq!(
@@ -630,4 +630,26 @@ fn lightweight_settings_keep_validation_and_do_not_rewrite_pages() {
         assert!(apply_patch(&mut database, patch, 2).is_err());
     }
     assert_eq!(load(&database).unwrap().epoch, 2);
+}
+
+#[test]
+fn ai_migration_and_native_backup_restore_conversations_without_touching_notes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("ai.sqlite");
+    let mut database = open(&path).unwrap();
+    let original = snapshot();
+    save(&mut database, original.clone(), 0).unwrap();
+    database.execute_batch("DROP TABLE ai_conversations; DROP TABLE ai_settings; PRAGMA user_version=3;").unwrap();
+    drop(database);
+    let mut database = open(&path).unwrap();
+    assert_eq!(load(&database).unwrap().state.unwrap(), original);
+    database.execute("INSERT INTO ai_settings VALUES(1,?1)", ["{\"active\":\"codex\"}"]).unwrap();
+    database.execute("INSERT INTO ai_conversations VALUES('chat','测试会话','2026-12-07',?1)", ["{\"messages\":[{\"content\":\"公式 $x$\"}]}"]).unwrap();
+    let backup = crate::backup::create(&database, directory.path(), "ai-backup-").unwrap();
+    let prepared = crate::backup::prepare(&backup).unwrap();
+    database.execute("DELETE FROM ai_conversations", []).unwrap();
+    crate::backup::restore(&mut database, &prepared, 1, directory.path()).unwrap();
+    let restored: String = database.query_row("SELECT payload_json FROM ai_conversations WHERE id='chat'", [], |row| row.get(0)).unwrap();
+    assert!(restored.contains("公式 $x$"));
+    assert_eq!(load(&database).unwrap().state.unwrap(), original);
 }

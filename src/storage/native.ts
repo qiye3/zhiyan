@@ -8,6 +8,31 @@ export const nativeStore = {
   native: true,
   ...createNativePersistence(invoke),
 
+  async aiLoad() {
+    return invoke('ai_load');
+  },
+  async aiReadConversation(id: string) {
+    return invoke('ai_read_conversation', { id });
+  },
+  async aiSaveConversation(conversation: unknown) {
+    await invoke('ai_save_conversation', { conversation });
+  },
+  async aiDeleteConversation(id: string) {
+    await invoke('ai_delete_conversation', { id });
+  },
+  async aiSaveConfig(config: unknown, profile: string, secret: string | null) {
+    await invoke('ai_save_config', { config, profile, secret });
+  },
+  async aiGenerate(request: unknown) {
+    return invoke('ai_generate', { request });
+  },
+  async aiCancel(requestId: string) {
+    await invoke('ai_cancel', { requestId });
+  },
+  async onAiStream(callback: (event: {requestId: string; delta: string}) => void) {
+    return listen<{requestId: string; delta: string}>('ai-stream', event => callback(event.payload));
+  },
+
   async apiConnectionInfo() {
     return invoke<{ socketPath: string; scriptPath: string }>('knowledge_api_info');
   },

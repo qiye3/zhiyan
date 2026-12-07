@@ -1,3 +1,4 @@
+mod ai;
 mod backup;
 mod api_bridge;
 mod export;
@@ -33,6 +34,7 @@ fn enable_exit_guard(permission: State<'_, ExitPermission>) {
 #[tauri::command]
 fn confirm_exit(app: tauri::AppHandle, permission: State<'_, ExitPermission>) {
     permission.confirmed.store(true, Ordering::SeqCst);
+    app.state::<ai::Jobs>().stop_all();
     app.exit(0);
 }
 
@@ -304,6 +306,7 @@ pub fn run() {
             if let Err(error) = api_bridge::start(app.handle()) {
                 eprintln!("无法启动知研程序接口：{error}");
             }
+            app.manage(ai::Jobs::default());
             app.manage(BackupPreview(Mutex::new(None)));
             app.manage(ExitPermission {
                 guard_ready: AtomicBool::new(false),
@@ -314,6 +317,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ai::ai_load,
+            ai::ai_read_conversation,
+            ai::ai_save_conversation,
+            ai::ai_delete_conversation,
+            ai::ai_save_config,
+            ai::ai_generate,
+            ai::ai_cancel,
             knowledge_api_ready,
             knowledge_api_response,
             knowledge_api_info,

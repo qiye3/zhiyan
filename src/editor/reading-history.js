@@ -42,13 +42,13 @@ export function createReadingHistory() {
   }
 
   return {
-    record(identifier, before, after) {
+    record(identifier, before, after, label = '高亮') {
       const history = historyFor(identifier);
       if (history.undo.length && history.expectedBody !== before) {
         history.undo = [];
       }
       // 每页只持有一份当前正文；撤销条目保存实际变更，避免每次高亮保留整篇副本。
-      history.undo.push(bodyChange(before, after));
+      history.undo.push({ ...bodyChange(before, after), label });
       history.undo = history.undo.slice(-100);
       history.redo = [];
       history.expectedBody = after;
