@@ -318,6 +318,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ai::ai_load,
+            ai::ai_list_models,
             ai::ai_list_conversations,
             ai::ai_save_view,
             ai::ai_read_conversation,

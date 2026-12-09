@@ -137,8 +137,14 @@ impl Answer {
     }
 }
 
-pub fn request_body(provider: &str, model: &str, messages: &Value, web: bool) -> Value {
-    if provider == "openai" {
+pub fn request_body(
+    provider: &str,
+    model: &str,
+    messages: &Value,
+    web: bool,
+    effort: Option<&str>,
+) -> Value {
+    let mut body = if provider == "openai" {
         let mut body = json!({"model": model, "input": messages, "stream": true, "store": false});
         if web {
             body["tools"] = json!([{"type":"web_search"}]);
@@ -150,12 +156,55 @@ pub fn request_body(provider: &str, model: &str, messages: &Value, web: bool) ->
             body["tools"] = json!([{"type":"deepseek_web_search"}, {"type":"deepseek_read_url"}]);
         }
         body
+    };
+    if let Some(effort) = effort.filter(|effort| !effort.is_empty() && *effort != "default") {
+        if provider == "openai" {
+            body["reasoning"] = json!({"effort":effort});
+        } else {
+            body["reasoning_effort"] = json!(effort);
+        }
     }
+    body
+}
+
+pub fn codex_model_arguments(model: &str, effort: Option<&str>) -> Vec<String> {
+    let mut arguments = Vec::new();
+    if !model.is_empty() {
+        arguments.extend(["--model".to_owned(), model.to_owned()]);
+    }
+    if let Some(effort) = effort.filter(|effort| !effort.is_empty() && *effort != "default") {
+        arguments.push("-c".into());
+        arguments.push(format!("model_reasoning_effort={}", json!(effort)));
+    }
+    arguments
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_and_effort_reach_the_native_provider_parameters() {
+        let messages = json!([{"role":"user","content":"问题"}]);
+        let openai = request_body("openai", "selected", &messages, false, Some("high"));
+        assert_eq!(openai["model"], "selected");
+        assert_eq!(openai["reasoning"]["effort"], "high");
+        assert!(openai["reasoning_effort"].is_null());
+        let deepseek = request_body("deepseek", "deepseek-flash", &messages, true, Some("none"));
+        assert_eq!(deepseek["reasoning_effort"], "none");
+        assert!(deepseek["tools"].is_array());
+        assert!(request_body("openai", "selected", &messages, false, None)["reasoning"].is_null());
+        assert_eq!(
+            codex_model_arguments("selected", Some("max")),
+            vec![
+                "--model",
+                "selected",
+                "-c",
+                "model_reasoning_effort=\"max\""
+            ]
+        );
+        assert!(codex_model_arguments("", None).is_empty());
+    }
 
     #[test]
     fn streams_text_and_deduplicates_web_citations() {
@@ -208,12 +257,12 @@ mod tests {
     #[test]
     fn declared_providers_enable_their_own_web_tools() {
         let messages = json!([{"role":"user","content":"test"}]);
-        assert!(request_body("openai", "model", &messages, true)["tools"].is_array());
-        assert!(request_body("deepseek", "model", &messages, false)["tools"].is_null());
+        assert!(request_body("openai", "model", &messages, true, None)["tools"].is_array());
+        assert!(request_body("deepseek", "model", &messages, false, None)["tools"].is_null());
         assert_eq!(
-            request_body("deepseek", "model", &messages, true)["tools"][0]["type"],
+            request_body("deepseek", "model", &messages, true, None)["tools"][0]["type"],
             "deepseek_web_search"
         );
-        assert!(request_body("compatible", "model", &messages, true)["tools"].is_null());
+        assert!(request_body("compatible", "model", &messages, true, None)["tools"].is_null());
     }
 }

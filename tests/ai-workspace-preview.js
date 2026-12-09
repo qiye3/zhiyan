@@ -24,6 +24,18 @@ Object.assign(browserStore, {
   async aiLoad() {
     return { config, conversations: [...conversations.values()].map(conversationSummary).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)) };
   },
+  async aiListModels(profile) {
+    if (profile === 'codex') {
+      return [
+        { id: 'catalog-main', name: 'Catalog Main', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'medium', isDefault: true },
+        { id: 'catalog-fast', name: 'Catalog Fast', efforts: ['low', 'high'], defaultEffort: 'low', isDefault: false },
+      ];
+    }
+    if (profile === 'deepseek') {
+      return [{ id: 'deepseek-flash', name: 'deepseek-flash', efforts: [] }, { id: 'deepseek-v4-pro', name: 'deepseek-v4-pro', efforts: [] }];
+    }
+    return [{ id: 'plain-chat', name: 'plain-chat', efforts: [] }];
+  },
   async aiListConversations(query) {
     window.aiTest.searches.push(query);
     if (window.aiTest.searchDelays[query]) {

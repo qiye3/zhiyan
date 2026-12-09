@@ -1,6 +1,8 @@
 import { externalUrl } from '../editor/markdown.js';
 import { buildRequest } from './context.js';
 import { openWritePreview } from './write-preview.js';
+import { createModelSelector } from './model-selector.js';
+import { conversationModel, effortLabels } from './models.js';
 import { createConversationHistory } from './history-view.js';
 import { captureConversationView, conversationSummary, matchesConversation, matchingMessage, restoreConversationView } from './conversations.js';
 
@@ -54,6 +56,46 @@ export async function createAiWorkspace(host) {
     rename: renameConversation,
     remove: deleteConversation,
   });
+
+  const modelSelector = createModelSelector(panel, {
+    escape: escapeHtml, icon, toast,
+    config: () => config,
+    conversation: () => conversation,
+    available: () => !!store.aiListModels,
+    async list(profile) {
+      await configSaving;
+      return store.aiListModels(profile);
+    },
+    change: changeModel,
+    async addModel(model) {
+      const selection = conversationModel(conversation, config);
+      const profile = config.profiles[selection.provider];
+      profile.models = [...new Set([...(profile.models || []), model])];
+      await changeModel({ ...selection, model, effort: 'default' });
+    },
+    settings: openSettings,
+  });
+
+  async function changeModel(selection) {
+    conversation.ai = { ...selection };
+    config.active = selection.provider;
+    const profile = config.profiles[selection.provider];
+    profile.model = selection.model;
+    profile.effort = selection.effort;
+    if (!['codex','deepseek','openai'].includes(selection.provider)) {
+      conversation.web = false;
+    }
+    const web = panel.querySelector('#aiWeb');
+    if (web) {
+      web.disabled = selection.provider === 'compatible';
+      web.checked = conversation.web;
+    }
+    modelSelector.render();
+    if (conversation.messages.length || conversation.draft || index.some(entry => entry.id === conversation.id)) {
+      await enqueueSave(conversation, false);
+    }
+    await persistConfig();
+  }
 
   function persistConfig(profile = config.active, secret = null) {
     const snapshot = structuredClone(config);
@@ -182,6 +224,7 @@ export async function createAiWorkspace(host) {
     conversation = {
       id: host.createId(), title: '新会话', updatedAt: new Date().toISOString(),
       messages: [], context, noteIds: [], library: false, web: false, fullPage: false,
+      ai: { provider: config.active, model: config.profiles[config.active].model, effort: config.profiles[config.active].effort || 'default' },
     };
     cache.set(conversation.id, conversation);
     historyVisible = false;
@@ -233,7 +276,7 @@ export async function createAiWorkspace(host) {
 
   function panelHeader() {
     return `<div class="ai-resizer" role="separator" tabindex="0" aria-label="调整 AI 面板宽度" aria-orientation="vertical"></div>
-      <header class="ai-header"><span class="ai-mark">${icon('sparkles')}</span><strong>知研 AI</strong><span class="spacer"></span>${button('new','plus','新会话')}<button class="icon-btn" data-ai="history" title="会话记录" aria-label="会话记录" aria-pressed="${historyVisible}">${icon('clock')}</button>${button('settings','settings','连接设置')}${button('close','x','关闭 AI 面板')}</header>`;
+      <header class="ai-header"><span class="ai-mark">${icon('sparkles')}</span><h2 class="ai-conversation-title ai-main-title">${conversation && !historyVisible ? `<button data-ai="rename" title="${escapeHtml(conversation.title)}">${escapeHtml(conversation.title)}</button>` : '知研 AI'}</h2>${button('new','plus','新会话')}<button class="icon-btn" data-ai="history" title="会话记录" aria-label="会话记录" aria-pressed="${historyVisible}">${icon('clock')}</button>${button('settings','settings','连接设置')}${button('close','x','关闭 AI 面板')}</header>`;
   }
 
   function render() {
@@ -248,16 +291,15 @@ export async function createAiWorkspace(host) {
       panel.innerHTML = panelHeader() + '<div class="ai-history-empty" role="status">正在打开会话…</div>';
       return;
     }
-    const profile = config.profiles[config.active];
+    const selection = conversationModel(conversation, config);
     panel.innerHTML = `${panelHeader()}
-      <div class="ai-model-row"><select id="aiProvider" aria-label="AI 连接">${Object.entries(config.profiles).map(([id, entry]) => `<option value="${id}" ${id === config.active ? 'selected' : ''}>${escapeHtml(entry.name)}</option>`).join('')}</select><span class="ai-model-name" title="${escapeHtml(profile.model || '使用本机默认模型')}">${escapeHtml(profile.model || (config.active === 'codex' ? '本机默认模型' : '设置模型'))}</span></div>
-      <div class="ai-conversation-title"><button data-ai="rename" title="重命名会话">${escapeHtml(conversation.title)}</button></div>
       <div class="ai-messages-wrap"><div class="ai-messages" role="log" aria-label="AI 对话" data-conversation-id="${escapeHtml(conversation.id)}"></div><button class="ai-latest" data-ai="latest" hidden>${icon('down')}回到最新</button></div>
       <div class="ai-context"><div class="ai-context-chips"></div><div class="ai-context-controls"><button data-ai="attach">＋ 关联笔记</button><button data-ai="current">使用当前页${conversation.context ? ' / 选区' : ''}</button></div><label class="ai-full-page"><input id="aiFullPage" type="checkbox" ${conversation.fullPage ? 'checked' : ''}>附带当前页全文</label></div>
-      <form class="ai-composer"><textarea id="aiPrompt" data-conversation-id="${escapeHtml(conversation.id)}" rows="3" placeholder="提问，或输入 @ 关联笔记…" aria-label="向 AI 提问"></textarea><div class="ai-note-picker" hidden></div><div class="ai-compose-tools"><label title="检索资料库与词典中的相关片段"><input id="aiLibrary" type="checkbox" ${conversation.library ? 'checked' : ''}>知识库</label><label title="Codex / DeepSeek / OpenAI 支持联网搜索"><input id="aiWeb" type="checkbox" ${conversation.web ? 'checked' : ''} ${['codex','deepseek','openai'].includes(config.active) ? '' : 'disabled'}>联网</label><span class="spacer"></span>${composerSubmit()}</div></form>`;
+      <form class="ai-composer"><textarea id="aiPrompt" data-conversation-id="${escapeHtml(conversation.id)}" rows="3" placeholder="提问，或输入 @ 关联笔记…" aria-label="向 AI 提问"></textarea><div class="ai-note-picker" hidden></div><div class="ai-compose-tools"><label title="检索资料库与词典中的相关片段"><input id="aiLibrary" type="checkbox" ${conversation.library ? 'checked' : ''}>知识库</label><label title="Codex / DeepSeek / OpenAI 支持联网搜索"><input id="aiWeb" type="checkbox" ${conversation.web ? 'checked' : ''} ${['codex','deepseek','openai'].includes(selection.provider) ? '' : 'disabled'}>联网</label><span class="spacer"></span>${composerSubmit()}</div></form><div class="ai-model-controls" aria-label="模型与思考强度"></div>`;
     panel.querySelector('#aiPrompt').value = draftInputs.get(conversation.id) ?? conversation.draft ?? '';
     renderContext();
     renderMessages();
+    modelSelector.render();
   }
 
   function renderContext() {
@@ -274,7 +316,8 @@ export async function createAiWorkspace(host) {
   function messageMarkup(message) {
     const pending = message.status === 'streaming';
     const sources = message.sources || [];
-    return `<article class="ai-message ai-${message.role}" data-message-id="${escapeHtml(message.id)}"><div class="ai-message-label">${message.role === 'user' ? '你' : '知研 AI'}${pending ? '<span class="ai-generating">生成中…</span>' : ''}</div><div class="doc ai-message-body ${pending ? 'ai-streaming' : ''}">${pending || message.role === 'user' ? escapeHtml(message.content || '正在连接…') : markdown(message.content)}</div>${message.error ? `<div class="ai-error" role="alert">${escapeHtml(message.error)}</div>` : ''}
+    const modelTitle = message.ai ? `${message.ai.model || '默认模型'} · ${effortLabels[message.ai.effort] || message.ai.effort}` : '';
+    return `<article class="ai-message ai-${message.role}" data-message-id="${escapeHtml(message.id)}"><div class="ai-message-label" title="${escapeHtml(modelTitle)}">${message.role === 'user' ? '你' : '知研 AI'}${pending ? '<span class="ai-generating">生成中…</span>' : ''}</div><div class="doc ai-message-body ${pending ? 'ai-streaming' : ''}">${pending || message.role === 'user' ? escapeHtml(message.content || '正在连接…') : markdown(message.content)}</div>${message.error ? `<div class="ai-error" role="alert">${escapeHtml(message.error)}</div>` : ''}
     ${sources.length ? `<details class="ai-sources"><summary>来源 · ${sources.length}</summary>${sources.map((source, sourceIndex) => `<button data-ai="source" data-message="${escapeHtml(message.id)}" data-index="${sourceIndex}"><small>${source.kind === 'web' ? '网页' : '库内'}</small><span>${escapeHtml(source.title || source.url)}${source.scope ? ` · ${escapeHtml(source.scope)}` : ''}</span>${icon('right')}</button>`).join('')}</details>` : ''}
     ${message.role === 'assistant' && message.content && !pending ? `<div class="ai-answer-actions"><button data-ai="copy" data-id="${escapeHtml(message.id)}">复制</button><button data-ai="preview" data-id="${escapeHtml(message.id)}">预览并写入</button></div>` : ''}</article>`;
   }
@@ -343,11 +386,12 @@ export async function createAiWorkspace(host) {
       return;
     }
     const request = buildRequest(conversation, host.pages(), prompt.trim());
+    const selection = conversationModel(conversation, config);
     const target = conversation;
     if (!target.messages.length && !target.customTitle) {
       target.title = prompt.trim().replace(/\s+/g, ' ').slice(0, 36);
     }
-    const answer = { id: host.createId(), role: 'assistant', content: '', status: 'streaming', sources: request.sources };
+    const answer = { id: host.createId(), role: 'assistant', content: '', status: 'streaming', sources: request.sources, ai: { ...selection } };
     target.messages.push({ id: host.createId(), role: 'user', content: prompt.trim(), status: 'complete' }, answer);
     clearTimeout(draftTimer);
     target.draft = '';
@@ -355,7 +399,7 @@ export async function createAiWorkspace(host) {
     panel.querySelector('#aiPrompt').value = '';
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
-    const job = { id: host.createId(), target, answer, profile: config.active, web: target.web, cancelled: false, started: false, done, finish };
+    const job = { id: host.createId(), target, answer, profile: selection.provider, model: selection.model, effort: selection.effort, web: target.web, cancelled: false, started: false, done, finish };
     busy = job;
     render();
     renderMessages(true);
@@ -366,7 +410,7 @@ export async function createAiWorkspace(host) {
         return;
       }
       job.started = true;
-      const result = await store.aiGenerate({ requestId: job.id, profile: job.profile, messages: request.messages, web: job.web });
+      const result = await store.aiGenerate({ requestId: job.id, profile: job.profile, model: job.model, effort: job.effort === 'default' ? null : job.effort, messages: request.messages, web: job.web });
       answer.content = result.text;
       answer.sources.push(...result.sources);
       for (const match of answer.content.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)) {
@@ -458,8 +502,13 @@ export async function createAiWorkspace(host) {
     }
     rememberInput();
     rememberView();
+    const migratedModel = !target.ai;
+    target.ai = conversationModel(target, config);
     conversation = target;
     cache.set(id, target);
+    if (migratedModel) {
+      void enqueueSave(target, false).catch(() => {});
+    }
     for (const message of target.messages) {
       if (message.status === 'streaming' && busy?.target.id !== id) {
         message.status = 'stopped';
@@ -632,14 +681,7 @@ export async function createAiWorkspace(host) {
         void enqueueSave(conversation, false).catch(() => {});
       }
     }
-    if (event.target.id === 'aiProvider') {
-      config.active = event.target.value;
-      if (!['codex','deepseek','openai'].includes(config.active)) {
-        conversation.web = false;
-      }
-      render();
-      void persistConfig().catch(error => toast(String(error)));
-    }
+
   });
   panel.addEventListener('keydown', event => {
     if (event.isComposing) {
@@ -729,12 +771,12 @@ export async function createAiWorkspace(host) {
     settingsDialog = document.createElement('dialog');
     settingsDialog.className = 'ai-dialog ai-settings';
     const draft = structuredClone(config);
-    let selected = draft.active;
+    let selected = conversation ? conversationModel(conversation, config).provider : draft.active;
     function renderSettings() {
       const profile = draft.profiles[selected];
       settingsDialog.innerHTML = `<form><header><h2>AI 连接</h2><button type="button" class="icon-btn" data-settings="close" aria-label="关闭">${icon('x')}</button></header><label>服务<select id="aiSettingsProvider">${Object.entries(draft.profiles).map(([id, entry]) => `<option value="${id}" ${id === selected ? 'selected' : ''}>${escapeHtml(entry.name)}</option>`).join('')}</select></label>
       ${selected === 'codex' ? `<p class="ai-settings-hint">使用本机 Codex 已登录的账号。首次使用请先在终端运行 <code>codex login</code>。</p><label>Codex 可执行文件<input class="input" id="aiPath" placeholder="默认：~/.local/bin/codex" value="${escapeHtml(profile.path)}"></label>` : `<label>API 基础地址<input class="input" id="aiEndpoint" placeholder="https://…/v1" value="${escapeHtml(profile.endpoint)}" required></label><label>API 密钥<input class="input" id="aiSecret" type="password" autocomplete="new-password" placeholder="留空保留已保存的密钥"></label><p class="ai-settings-hint">密钥保存在本机 macOS 钥匙串中。</p>`}
-      <label>模型名称<input class="input" id="aiModel" placeholder="${selected === 'codex' ? '留空使用 Codex 默认模型' : '填写服务支持的模型 ID'}" value="${escapeHtml(profile.model)}" ${selected === 'codex' ? '' : 'required'}></label><p class="ai-settings-hint">${selected === 'openai' ? '使用 Responses API，可启用联网搜索。' : selected === 'codex' ? '可启用联网搜索；回答生成期间可随时停止。' : selected === 'deepseek' ? '使用官方 Chat Completions API，支持联网搜索和网页引用。' : '使用 Chat Completions API；联网研究可切换至其他连接。'}</p><div class="ai-settings-status" role="status"></div><footer><button type="button" class="btn" data-settings="test">测试连接</button>${selected === 'codex' ? '' : '<button type="button" class="btn danger" data-settings="clear">删除密钥</button>'}<span class="spacer"></span><button type="submit" class="btn primary">保存</button></footer></form>`;
+      <label>模型名称<input class="input" id="aiModel" placeholder="${selected === 'codex' ? '留空使用 Codex 默认模型' : '填写服务支持的模型 ID'}" value="${escapeHtml(profile.model)}" ${selected === 'codex' ? '' : 'required'}></label>${selected === 'compatible' ? `<label class="ai-standard-reasoning"><input id="aiStandardReasoning" type="checkbox" ${profile.reasoning ? 'checked' : ''}>服务支持标准思考强度参数</label>` : ''}<p class="ai-settings-hint">${selected === 'openai' ? '使用 Responses API，可启用联网搜索。' : selected === 'codex' ? '可启用联网搜索；回答生成期间可随时停止。' : selected === 'deepseek' ? '使用官方 Chat Completions API，支持联网搜索和网页引用。' : '使用 Chat Completions API；联网研究可切换至其他连接。'}</p><div class="ai-settings-status" role="status"></div><footer><button type="button" class="btn" data-settings="test">测试连接</button>${selected === 'codex' ? '' : '<button type="button" class="btn danger" data-settings="clear">删除密钥</button>'}<span class="spacer"></span><button type="submit" class="btn primary">保存</button></footer></form>`;
     }
     function readFields() {
       const profile = draft.profiles[selected];
@@ -743,6 +785,9 @@ export async function createAiWorkspace(host) {
         profile.path = settingsDialog.querySelector('#aiPath').value.trim();
       } else {
         profile.endpoint = settingsDialog.querySelector('#aiEndpoint').value.trim();
+      }
+      if (selected === 'compatible') {
+        profile.reasoning = settingsDialog.querySelector('#aiStandardReasoning').checked;
       }
       draft.active = selected;
     }
@@ -754,6 +799,13 @@ export async function createAiWorkspace(host) {
       const secret = clear ? '' : settingsDialog.querySelector('#aiSecret')?.value || null;
       config = { ...config, active: selected, profiles: structuredClone(draft.profiles) };
       await persistConfig(selected, secret);
+      if (conversation) {
+        conversation.ai = { provider: selected, model: config.profiles[selected].model, effort: config.profiles[selected].effort || 'default' };
+        if (conversation.messages.length || conversation.draft) {
+          await enqueueSave(conversation, false);
+        }
+      }
+      void modelSelector.refresh(selected, true);
       if (conversation && !['codex','deepseek','openai'].includes(selected)) {
         conversation.web = false;
       }

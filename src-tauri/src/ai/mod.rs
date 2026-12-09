@@ -1,5 +1,6 @@
 mod history;
 mod keychain;
+mod models;
 mod protocol;
 
 use rusqlite::{params, OptionalExtension};
@@ -7,7 +8,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State};
@@ -143,6 +143,8 @@ fn validate_profile(profile: &str) -> AiResult<()> {
 pub struct GenerateRequest {
     request_id: String,
     profile: String,
+    model: Option<String>,
+    effort: Option<String>,
     messages: Value,
     web: bool,
 }
@@ -188,22 +190,35 @@ pub async fn ai_generate(app: tauri::AppHandle, request: GenerateRequest) -> AiR
     result?
 }
 
+fn load_config(app: &tauri::AppHandle) -> AiResult<Value> {
+    let store = app.state::<crate::Store>();
+    let database = store.0.lock().map_err(error)?;
+    let text: String = database
+        .as_ref()
+        .map_err(Clone::clone)?
+        .query_row(
+            "SELECT payload_json FROM ai_settings WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| "请先保存 AI 连接设置".to_owned())?;
+    serde_json::from_str::<Value>(&text).map_err(error)
+}
+
+#[tauri::command]
+pub async fn ai_list_models(app: tauri::AppHandle, profile: String) -> AiResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_profile(&profile)?;
+        let config = load_config(&app)?;
+        models::list(&profile, &config["profiles"][&profile])
+    })
+    .await
+    .map_err(error)?
+}
+
 fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value> {
     validate_profile(&request.profile)?;
-    let config = {
-        let store = app.state::<crate::Store>();
-        let database = store.0.lock().map_err(error)?;
-        let text: String = database
-            .as_ref()
-            .map_err(Clone::clone)?
-            .query_row(
-                "SELECT payload_json FROM ai_settings WHERE singleton=1",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|_| "请先保存 AI 连接设置".to_owned())?;
-        serde_json::from_str::<Value>(&text).map_err(error)?
-    };
+    let config = load_config(app)?;
     let profile = &config["profiles"][&request.profile];
     let (mut child, input) = if request.profile == "codex" {
         codex_process(app, profile, &request)?
@@ -319,18 +334,7 @@ fn codex_process(
     profile: &Value,
     request: &GenerateRequest,
 ) -> AiResult<(Child, String)> {
-    let configured = profile["path"].as_str().unwrap_or("").trim();
-    let home_path = PathBuf::from(std::env::var("HOME").map_err(error)?).join(".local/bin/codex");
-    let executable = if configured.is_empty() {
-        home_path
-    } else {
-        PathBuf::from(configured)
-    };
-    if !executable.is_file() {
-        return Err(
-            "未找到 Codex，请在连接设置中填写可执行文件路径，并在终端运行 codex login".into(),
-        );
-    }
+    let executable = models::codex_path(profile)?;
     let directory = app
         .path()
         .app_data_dir()
@@ -364,11 +368,13 @@ fn codex_process(
         } else {
             "web_search=\"disabled\""
         });
-    if let Some(model) = profile["model"]
-        .as_str()
-        .filter(|model| !model.trim().is_empty())
-    {
-        command.args(["--model", model]);
+    let model = request
+        .model
+        .as_deref()
+        .or_else(|| profile["model"].as_str())
+        .unwrap_or("");
+    for argument in protocol::codex_model_arguments(model, request.effort.as_deref()) {
+        command.arg(argument);
     }
     let messages = request.messages.as_array().ok_or("对话内容无效")?;
     let prompt = messages
@@ -397,28 +403,26 @@ fn api_process(profile: &Value, request: &GenerateRequest) -> AiResult<(Child, S
     if request.web && request.profile == "compatible" {
         return Err("此兼容连接不提供内置联网搜索，请切换至 Codex、DeepSeek 或 OpenAI".into());
     }
-    let endpoint = profile["endpoint"]
-        .as_str()
-        .ok_or("请填写 API 地址")?
-        .trim_end_matches('/');
-    let url = tauri::Url::parse(endpoint).map_err(|_| "API 地址无效")?;
-    if url.scheme() != "https"
-        && !(url.scheme() == "http"
-            && ["localhost", "127.0.0.1", "[::1]"].contains(&url.host_str().unwrap_or("")))
-    {
-        return Err("API 地址需使用 HTTPS，本机服务可使用 HTTP".into());
-    }
-    let model = profile["model"]
-        .as_str()
+    let endpoint = models::endpoint(profile)?;
+    let model = request
+        .model
+        .as_deref()
+        .or_else(|| profile["model"].as_str())
         .filter(|model| !model.trim().is_empty())
-        .ok_or("请填写模型名称")?;
+        .ok_or("请选择模型")?;
     let secret = keychain::read(&request.profile)?.ok_or("请先在连接设置中保存 API 密钥")?;
     let route = if request.profile == "openai" {
         "responses"
     } else {
         "chat/completions"
     };
-    let body = protocol::request_body(&request.profile, model, &request.messages, request.web);
+    let body = protocol::request_body(
+        &request.profile,
+        model,
+        &request.messages,
+        request.web,
+        request.effort.as_deref(),
+    );
     let input = curl_config(&format!("{endpoint}/{route}"), &secret, &body)?;
     let child = Command::new("/usr/bin/curl")
         .args([

@@ -11,11 +11,23 @@
 .ai-header .icon-btn { width: 26px; height: 26px; padding: 5px; }
 .ai-mark { display: flex; color: var(--accent); }
 .ai-mark svg { width: 17px; height: 17px; }
-.ai-model-row { display: flex; align-items: center; gap: 8px; padding: 11px 16px 4px; }
-.ai-model-row select { width: auto; max-width: 65%; padding: 4px 18px 4px 0; border: 0; background: transparent; font-size: 12px; color: var(--ink); }
-.ai-model-name { color: var(--faint); font-size: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ai-conversation-title { padding: 3px 16px 8px; color: var(--muted); font-size: 11px; }
-.ai-conversation-title button { text-align: left; overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; padding: 0; }
+.ai-header .ai-main-title { flex: 1; min-width: 0; margin: 0 5px; padding: 0; font-size: 14px; font-weight: 550; line-height: 1.5; }
+.ai-main-title button { display: block; width: 100%; padding: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; }
+.ai-main-title button:hover { color: var(--accent); }
+.ai-model-controls { display: flex; align-items: center; gap: 6px; padding: 6px 13px 12px; flex: none; min-width: 0; }
+.ai-model-controls > select { min-width: 0; padding: 4px 16px 4px 4px; border: 0; border-radius: 4px; color: var(--muted); background: transparent; font: 10px var(--sans); text-overflow: ellipsis; cursor: pointer; }
+.ai-model-controls > select:hover, .ai-effort-control:hover { background: var(--hover); }
+.ai-model-controls #aiProvider { flex: 0 1 90px; max-width: 30%; }
+.ai-model-controls #aiModelSelection { flex: 1; }
+.ai-effort-control { display: flex; align-items: center; gap: 3px; flex: none; padding-left: 4px; border-radius: 4px; color: var(--muted); }
+.ai-effort-control svg { width: 12px; height: 12px; }
+.ai-effort-control select { width: 62px; padding: 4px 14px 4px 1px; border: 0; color: var(--muted); background: transparent; font: 10px var(--sans); cursor: pointer; }
+.ai-effort-control:has(select:disabled) { opacity: .45; }
+.ai-panel .ai-composer { margin-bottom: 0; }
+.ai-model-dialog { width: min(90vw,380px); }
+.ai-model-dialog-error { color: #d57c6c; font-size: 12px; }
+.ai-dialog .ai-standard-reasoning { flex-direction: row; align-items: center; gap: 6px; }
+.ai-standard-reasoning input { width: 13px; height: 13px; accent-color: var(--accent); }
 .ai-messages { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 18px 20px; scroll-behavior: auto; }
 .ai-welcome { padding: 38px 4px 12px; }
 .ai-welcome-icon { color: var(--accent); }

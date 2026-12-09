@@ -11,6 +11,9 @@ export const nativeStore = {
   async aiLoad() {
     return invoke('ai_load');
   },
+  async aiListModels(profile: string) {
+    return invoke('ai_list_models', { profile });
+  },
   async aiListConversations(query: string) {
     return invoke('ai_list_conversations', { query });
   },
