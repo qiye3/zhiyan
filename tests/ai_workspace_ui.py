@@ -35,6 +35,7 @@ def main():
             headless=True,
         )
         page = load_page(browser, Path(sys.argv[1]))
+        Path('/private/tmp/zhiyan-ai-update').mkdir(exist_ok=True)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         search_go(page, '半导体设备', 'equipment')
@@ -96,7 +97,7 @@ def main():
         # 新会话和历史切换不丢失会话关联。
         page.locator('[data-ai="new"]').click()
         page.locator('[data-ai="history"]').click()
-        page.locator('[data-ai="load"]').first.click()
+        page.locator('[data-ai-history="open"]').first.click()
         assert page.locator('.ai-message').count() == 2
         assert '半导体设备' in page.locator('.ai-context-chip').inner_text()
 
@@ -121,7 +122,7 @@ def main():
         page.wait_for_function("aiTest.conversations.some(chat=>chat.draft==='未发送的会话草稿')")
         page.locator('[data-ai="new"]').click()
         page.locator('[data-ai="history"]').click()
-        page.locator('[data-ai="load"]').first.click()
+        page.locator('[data-ai-history="open"]').first.click()
         assert page.input_value('#aiPrompt') == '未发送的会话草稿'
         page.evaluate('aiTest.fail = false; aiTest.slow = true')
         page.fill('#aiPrompt', '退出前停止并保存')

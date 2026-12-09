@@ -2,36 +2,73 @@
 import { browserStore } from '../src/storage/browser.js';
 import { shell } from '../src/legacy/shell.js';
 import { mountWorkspace } from '../src/legacy/workspace.js';
+import { conversationSummary, matchesConversation } from '../src/ai/conversations.js';
 
 let onStream;
-const conversations = new Map();
+const AI_TEST_KEY = 'zhiyan-ai-isolated-test';
+const stored = JSON.parse(localStorage.getItem(AI_TEST_KEY) || '{"conversations":[],"config":null}');
+const conversations = new Map(stored.conversations.map(conversation => [conversation.id, conversation]));
 const cancelled = new Set();
-let config = null;
-window.aiTest = { requests: [], fail: false, slow: false };
+let config = stored.config;
+window.aiTest = { requests: [], fail: false, slow: false, readDelays: {}, searchDelays: {}, searches: [], conversations: [...conversations.values()] };
+
+function persistAiTest() {
+  localStorage.setItem(AI_TEST_KEY, JSON.stringify({ config, conversations: [...conversations.values()] }));
+  window.aiTest.conversations = [...conversations.values()];
+}
 
 Object.assign(browserStore, {
   async guardClose(callback) {
     window.aiTest.close = callback;
   },
   async aiLoad() {
-    return { config, conversations: [...conversations.values()].map(({ id, title, updatedAt }) => ({ id, title, updatedAt })) };
+    return { config, conversations: [...conversations.values()].map(conversationSummary).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)) };
+  },
+  async aiListConversations(query) {
+    window.aiTest.searches.push(query);
+    if (window.aiTest.searchDelays[query]) {
+      await new Promise(resolve => setTimeout(resolve, window.aiTest.searchDelays[query]));
+    }
+    const workspace = await browserStore.load();
+    return [...conversations.values()].filter(conversation => {
+      const ids = conversationSummary(conversation).noteIds;
+      const titles = [conversation.context?.title, ...ids.map(id => workspace?.nodes[id]?.title)].filter(Boolean);
+      return matchesConversation(conversation, query, titles);
+    }).map(conversationSummary);
   },
   async aiReadConversation(id) {
+    if (window.aiTest.readDelays[id]) {
+      await new Promise(resolve => setTimeout(resolve, window.aiTest.readDelays[id]));
+    }
+    if (!conversations.has(id)) {
+      throw new Error('会话已不存在');
+    }
     return structuredClone(conversations.get(id));
+  },
+  async aiSaveView(id, view) {
+    if (window.aiTest.failSave) {
+      throw new Error('隔离测试：会话写入失败');
+    }
+    if (conversations.has(id)) {
+      conversations.get(id).view = structuredClone(view);
+      persistAiTest();
+    }
   },
   async aiSaveConversation(conversation) {
     if (window.aiTest.failSave) {
       throw new Error('隔离测试：会话写入失败');
     }
     conversations.set(conversation.id, structuredClone(conversation));
-    window.aiTest.conversations = [...conversations.values()];
+    persistAiTest();
   },
   async aiDeleteConversation(id) {
     conversations.delete(id);
+    persistAiTest();
   },
   async aiSaveConfig(value) {
     config = structuredClone(value);
     window.aiTest.config = config;
+    persistAiTest();
   },
   async onAiStream(callback) {
     onStream = callback;

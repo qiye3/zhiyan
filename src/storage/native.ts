@@ -11,6 +11,12 @@ export const nativeStore = {
   async aiLoad() {
     return invoke('ai_load');
   },
+  async aiListConversations(query: string) {
+    return invoke('ai_list_conversations', { query });
+  },
+  async aiSaveView(id: string, view: unknown) {
+    await invoke('ai_save_view', { id, view });
+  },
   async aiReadConversation(id: string) {
     return invoke('ai_read_conversation', { id });
   },

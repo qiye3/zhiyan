@@ -1,6 +1,7 @@
 import { validateImageIcon } from '../api/icon-image.mjs';
 
 export const builtInIcons = {
+  "sparkles": '<path d="m9 6 2.2 5.8L17 14l-5.8 2.2L9 22l-2.2-5.8L1 14l5.8-2.2L9 6Z"/><path d="m19 2 1.1 2.9L23 6l-2.9 1.1L19 10l-1.1-2.9L15 6l2.9-1.1L19 2Z"/>',
   "book": "<path d=\"M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0 0 4h14\"/>",
   "home": "<path d=\"m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z\"/>",
   "star": "<path d=\"m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9z\"/>",

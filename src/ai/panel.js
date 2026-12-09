@@ -1,6 +1,8 @@
 import { externalUrl } from '../editor/markdown.js';
 import { buildRequest } from './context.js';
 import { openWritePreview } from './write-preview.js';
+import { createConversationHistory } from './history-view.js';
+import { captureConversationView, conversationSummary, matchesConversation, matchingMessage, restoreConversationView } from './conversations.js';
 
 export const DEFAULT_AI_CONFIG = {
   active: 'codex',
@@ -25,6 +27,12 @@ export async function createAiWorkspace(host) {
   let busy = null;
   let historyVisible = false;
   let saving = Promise.resolve();
+  let configSaving = Promise.resolve();
+  let viewTimer = null;
+  let viewCaptureTimer = null;
+  let conversationRequest = 0;
+  const pendingViews = new Map();
+  const deletedConversations = new Set();
   const unsavedConversations = new Map();
   let streamFrame = null;
   let lastPartialSave = 0;
@@ -34,15 +42,142 @@ export async function createAiWorkspace(host) {
   const cache = new Map();
   const draftInputs = new Map();
   let settingsDialog = null;
+  const history = createConversationHistory(panel, {
+    escape: escapeHtml, icon, toast,
+    entries: () => index,
+    summary: id => conversationSummary(cache.get(id)),
+    getNode: host.getNode,
+    currentId: () => conversation?.id,
+    generatingId: () => busy?.target.id,
+    list: listConversations,
+    open: (id, query) => loadConversation(id, { query }),
+    rename: renameConversation,
+    remove: deleteConversation,
+  });
+
+  function persistConfig(profile = config.active, secret = null) {
+    const snapshot = structuredClone(config);
+    configSaving = configSaving.catch(() => {}).then(() => store.aiSaveConfig?.(snapshot, profile, secret));
+    return configSaving;
+  }
+
+  function rememberLastConversation(id) {
+    config.lastConversationId = id;
+    void persistConfig().catch(error => toast('会话状态未保存：' + String(error)));
+  }
+
+  async function listConversations(query) {
+    await saving.catch(() => {});
+    const found = store.aiListConversations ? await store.aiListConversations(query) : index;
+    const results = new Map(found.filter(entry => !deletedConversations.has(entry.id)).map(entry => [entry.id, entry]));
+    for (const target of cache.values()) {
+      if (deletedConversations.has(target.id) || (!target.messages.length && !target.draft?.trim() && !index.some(entry => entry.id === target.id))) {
+        continue;
+      }
+      const titles = [target.context?.title, ...conversationSummary(target).noteIds.map(id => host.getNode(id)?.title)].filter(Boolean);
+      if (matchesConversation(target, query, titles)) {
+        results.set(target.id, conversationSummary(target));
+      } else {
+        results.delete(target.id);
+      }
+    }
+    if (!query.trim()) {
+      index = [...results.values()];
+    }
+    return [...results.values()];
+  }
+
+  function rememberView() {
+    const container = panel.querySelector('.ai-messages');
+    if (!container?.dataset.rendered) {
+      return;
+    }
+    if (deletedConversations.has(container.dataset.conversationId)) {
+      return;
+    }
+    const target = cache.get(container.dataset.conversationId);
+    target.view = captureConversationView(container);
+    if (index.some(entry => entry.id === target.id)) {
+      pendingViews.set(target.id, structuredClone(target.view));
+      clearTimeout(viewTimer);
+      viewTimer = setTimeout(() => { void saveViews().catch(() => {}); }, 300);
+    }
+  }
+
+  async function saveViews() {
+    clearTimeout(viewTimer);
+    for (const [id, view] of [...pendingViews]) {
+      if (deletedConversations.has(id)) {
+        pendingViews.delete(id);
+        continue;
+      }
+      saving = saving.catch(() => {}).then(() => store.aiSaveView?.(id, view));
+      try {
+        await saving;
+        if (pendingViews.get(id) === view) {
+          pendingViews.delete(id);
+        }
+      } catch (error) {
+        toast('会话阅读位置未保存：' + String(error));
+        throw error;
+      }
+    }
+  }
+
+  async function renameConversation(id, title) {
+    const target = cache.get(id) || await store.aiReadConversation(id);
+    target.title = title;
+    target.customTitle = true;
+    await enqueueSave(target, false);
+    if (!historyVisible && conversation?.id === id) {
+      render();
+    }
+  }
+
+  async function deleteConversation(id) {
+    if (busy?.target.id === id) {
+      throw new Error('请先停止此会话的生成');
+    }
+    if (conversation?.id === id) {
+      clearTimeout(draftTimer);
+    }
+    deletedConversations.add(id);
+    await saving.catch(() => {});
+    try {
+      await store.aiDeleteConversation?.(id);
+    } catch (error) {
+      deletedConversations.delete(id);
+      throw error;
+    }
+    index = index.filter(entry => entry.id !== id);
+    cache.delete(id);
+    draftInputs.delete(id);
+    pendingViews.delete(id);
+    unsavedConversations.delete(id);
+    if (conversation?.id === id) {
+      const keepHistory = historyVisible;
+      conversation = null;
+      if (index.length) {
+        await loadConversation(index[0].id, { keepHistory });
+      } else {
+        newConversation();
+        historyVisible = keepHistory;
+        render();
+      }
+    }
+  }
 
   function button(action, glyph, title) {
     return `<button class="icon-btn" data-ai="${action}" title="${title}" aria-label="${title}">${icon(glyph)}</button>`;
   }
 
   function newConversation(context = null) {
+    ++conversationRequest;
     rememberInput();
+    rememberView();
+    history.close();
     if (conversation?.draft) {
-      void enqueueSave(conversation).catch(() => {});
+      void enqueueSave(conversation, false).catch(() => {});
     }
     conversation = {
       id: host.createId(), title: '新会话', updatedAt: new Date().toISOString(),
@@ -50,15 +185,21 @@ export async function createAiWorkspace(host) {
     };
     cache.set(conversation.id, conversation);
     historyVisible = false;
+    rememberLastConversation(conversation.id);
     render();
   }
 
-  function enqueueSave(target) {
-    target.updatedAt = new Date().toISOString();
+  function enqueueSave(target, touchActivity = true) {
+    if (deletedConversations.has(target.id)) {
+      return Promise.resolve();
+    }
+    if (touchActivity) {
+      target.updatedAt = new Date().toISOString();
+    }
     const snapshot = structuredClone(target);
     unsavedConversations.set(target.id, snapshot);
     cache.set(target.id, target);
-    index = [{ id: target.id, title: target.title, updatedAt: target.updatedAt }, ...index.filter(entry => entry.id !== target.id)];
+    index = [conversationSummary(target), ...index.filter(entry => entry.id !== target.id)];
     // 会话单独排队，不让长对话参与正文每次自动保存。
     saving = saving.catch(() => {}).then(async () => {
       if (store.aiSaveConversation) {
@@ -85,23 +226,38 @@ export async function createAiWorkspace(host) {
     }
   }
 
+  function composerSubmit() {
+    const generatingHere = busy?.target.id === conversation.id;
+    return generatingHere ? '<button type="button" class="ai-send ai-stop" data-ai="stop" aria-label="停止生成">■</button>' : `<button class="ai-send" type="submit" title="${busy ? '另一段会话正在生成' : '发送（⌘ / Ctrl + Enter）'}" aria-label="发送" ${busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>`;
+  }
+
+  function panelHeader() {
+    return `<div class="ai-resizer" role="separator" tabindex="0" aria-label="调整 AI 面板宽度" aria-orientation="vertical"></div>
+      <header class="ai-header"><span class="ai-mark">${icon('sparkles')}</span><strong>知研 AI</strong><span class="spacer"></span>${button('new','plus','新会话')}<button class="icon-btn" data-ai="history" title="会话记录" aria-label="会话记录" aria-pressed="${historyVisible}">${icon('clock')}</button>${button('settings','settings','连接设置')}${button('close','x','关闭 AI 面板')}</header>`;
+  }
+
   function render() {
     rememberInput();
+    rememberView();
+    if (historyVisible) {
+      panel.innerHTML = panelHeader() + history.markup();
+      history.mounted();
+      return;
+    }
     if (!conversation) {
+      panel.innerHTML = panelHeader() + '<div class="ai-history-empty" role="status">正在打开会话…</div>';
       return;
     }
     const profile = config.profiles[config.active];
-    panel.innerHTML = `<div class="ai-resizer" role="separator" tabindex="0" aria-label="调整 AI 面板宽度" aria-orientation="vertical"></div>
-      <header class="ai-header"><span class="ai-mark">${icon('network')}</span><strong>知研 AI</strong><span class="spacer"></span>${button('new','plus','新会话')}${button('history','clock','会话记录')}${button('settings','settings','连接设置')}${button('close','x','关闭 AI 面板')}</header>
+    panel.innerHTML = `${panelHeader()}
       <div class="ai-model-row"><select id="aiProvider" aria-label="AI 连接">${Object.entries(config.profiles).map(([id, entry]) => `<option value="${id}" ${id === config.active ? 'selected' : ''}>${escapeHtml(entry.name)}</option>`).join('')}</select><span class="ai-model-name" title="${escapeHtml(profile.model || '使用本机默认模型')}">${escapeHtml(profile.model || (config.active === 'codex' ? '本机默认模型' : '设置模型'))}</span></div>
-      <div class="ai-history" ${historyVisible ? '' : 'hidden'}><div class="ai-history-title">会话记录</div>${index.map(entry => `<div class="ai-history-row ${entry.id === conversation.id ? 'active' : ''}"><button data-ai="load" data-id="${escapeHtml(entry.id)}">${escapeHtml(entry.title)}</button><button data-ai="delete" data-id="${escapeHtml(entry.id)}" aria-label="删除会话">${icon('trash')}</button></div>`).join('') || '<p class="muted">暂无会话</p>'}</div>
       <div class="ai-conversation-title"><button data-ai="rename" title="重命名会话">${escapeHtml(conversation.title)}</button></div>
-      <div class="ai-messages" role="log" aria-label="AI 对话"></div>
+      <div class="ai-messages-wrap"><div class="ai-messages" role="log" aria-label="AI 对话" data-conversation-id="${escapeHtml(conversation.id)}"></div><button class="ai-latest" data-ai="latest" hidden>${icon('down')}回到最新</button></div>
       <div class="ai-context"><div class="ai-context-chips"></div><div class="ai-context-controls"><button data-ai="attach">＋ 关联笔记</button><button data-ai="current">使用当前页${conversation.context ? ' / 选区' : ''}</button></div><label class="ai-full-page"><input id="aiFullPage" type="checkbox" ${conversation.fullPage ? 'checked' : ''}>附带当前页全文</label></div>
-      <form class="ai-composer"><textarea id="aiPrompt" data-conversation-id="${escapeHtml(conversation.id)}" rows="3" placeholder="提问，或输入 @ 关联笔记…" aria-label="向 AI 提问"></textarea><div class="ai-note-picker" hidden></div><div class="ai-compose-tools"><label title="检索资料库与词典中的相关片段"><input id="aiLibrary" type="checkbox" ${conversation.library ? 'checked' : ''}>知识库</label><label title="Codex / DeepSeek / OpenAI 支持联网搜索"><input id="aiWeb" type="checkbox" ${conversation.web ? 'checked' : ''} ${['codex','deepseek','openai'].includes(config.active) ? '' : 'disabled'}>联网</label><span class="spacer"></span>${busy ? '<button type="button" class="ai-send ai-stop" data-ai="stop" aria-label="停止生成">■</button>' : `<button class="ai-send" type="submit" title="发送（⌘ / Ctrl + Enter）" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>`}</div></form>`;
+      <form class="ai-composer"><textarea id="aiPrompt" data-conversation-id="${escapeHtml(conversation.id)}" rows="3" placeholder="提问，或输入 @ 关联笔记…" aria-label="向 AI 提问"></textarea><div class="ai-note-picker" hidden></div><div class="ai-compose-tools"><label title="检索资料库与词典中的相关片段"><input id="aiLibrary" type="checkbox" ${conversation.library ? 'checked' : ''}>知识库</label><label title="Codex / DeepSeek / OpenAI 支持联网搜索"><input id="aiWeb" type="checkbox" ${conversation.web ? 'checked' : ''} ${['codex','deepseek','openai'].includes(config.active) ? '' : 'disabled'}>联网</label><span class="spacer"></span>${composerSubmit()}</div></form>`;
     panel.querySelector('#aiPrompt').value = draftInputs.get(conversation.id) ?? conversation.draft ?? '';
     renderContext();
-    renderMessages(true);
+    renderMessages();
   }
 
   function renderContext() {
@@ -115,21 +271,67 @@ export async function createAiWorkspace(host) {
     panel.querySelector('.ai-full-page').hidden = !context;
   }
 
+  function messageMarkup(message) {
+    const pending = message.status === 'streaming';
+    const sources = message.sources || [];
+    return `<article class="ai-message ai-${message.role}" data-message-id="${escapeHtml(message.id)}"><div class="ai-message-label">${message.role === 'user' ? '你' : '知研 AI'}${pending ? '<span class="ai-generating">生成中…</span>' : ''}</div><div class="doc ai-message-body ${pending ? 'ai-streaming' : ''}">${pending || message.role === 'user' ? escapeHtml(message.content || '正在连接…') : markdown(message.content)}</div>${message.error ? `<div class="ai-error" role="alert">${escapeHtml(message.error)}</div>` : ''}
+    ${sources.length ? `<details class="ai-sources"><summary>来源 · ${sources.length}</summary>${sources.map((source, sourceIndex) => `<button data-ai="source" data-message="${escapeHtml(message.id)}" data-index="${sourceIndex}"><small>${source.kind === 'web' ? '网页' : '库内'}</small><span>${escapeHtml(source.title || source.url)}${source.scope ? ` · ${escapeHtml(source.scope)}` : ''}</span>${icon('right')}</button>`).join('')}</details>` : ''}
+    ${message.role === 'assistant' && message.content && !pending ? `<div class="ai-answer-actions"><button data-ai="copy" data-id="${escapeHtml(message.id)}">复制</button><button data-ai="preview" data-id="${escapeHtml(message.id)}">预览并写入</button></div>` : ''}</article>`;
+  }
+
   function renderMessages(forceBottom = false) {
     const container = panel.querySelector('.ai-messages');
     if (!container || !conversation) {
       return;
     }
-    const follow = forceBottom || container.scrollHeight - container.scrollTop - container.clientHeight < 80;
-    const scroll = container.scrollTop;
-    container.innerHTML = conversation.messages.map(message => {
-      const pending = message.status === 'streaming';
-      const sources = message.sources || [];
-      return `<article class="ai-message ai-${message.role}" data-message-id="${escapeHtml(message.id)}"><div class="ai-message-label">${message.role === 'user' ? '你' : '知研 AI'}${pending ? '<span class="ai-generating">生成中…</span>' : ''}</div><div class="doc ai-message-body ${pending ? 'ai-streaming' : ''}">${pending || message.role === 'user' ? escapeHtml(message.content || '正在连接…') : markdown(message.content)}</div>${message.error ? `<div class="ai-error" role="alert">${escapeHtml(message.error)}</div>` : ''}
-      ${sources.length ? `<details class="ai-sources"><summary>来源 · ${sources.length}</summary>${sources.map((source, sourceIndex) => `<button data-ai="source" data-message="${escapeHtml(message.id)}" data-index="${sourceIndex}"><small>${source.kind === 'web' ? '网页' : '库内'}</small><span>${escapeHtml(source.title || source.url)}${source.scope ? ` · ${escapeHtml(source.scope)}` : ''}</span>${icon('right')}</button>`).join('')}</details>` : ''}
-      ${message.role === 'assistant' && message.content && !pending ? `<div class="ai-answer-actions"><button data-ai="copy" data-id="${escapeHtml(message.id)}">复制</button><button data-ai="preview" data-id="${escapeHtml(message.id)}">预览并写入</button></div>` : ''}</article>`;
-    }).join('') || `<div class="ai-welcome"><span class="ai-welcome-icon">${icon('network')}</span><h3>一起读懂，再向前一步</h3><p>选中文字后右键「问 AI」<br>或按 ⌘ / Ctrl + J</p><div class="ai-starters"><button data-ai="starter" data-prompt="解释这一节的核心概念，并举一个例子">解释这一节</button><button data-ai="starter" data-prompt="梳理这篇笔记的逻辑，指出值得继续研究的问题">梳理研究思路</button><button data-ai="starter" data-prompt="检查所选内容的表述和推导，给出改进版本">帮我改写</button></div></div>`;
-    container.scrollTop = follow ? container.scrollHeight : scroll;
+    let view = conversation.view;
+    if (forceBottom) {
+      view = { following: true };
+    } else if (container.dataset.rendered) {
+      view = captureConversationView(container);
+    }
+    container.innerHTML = conversation.messages.map(messageMarkup).join('') || `<div class="ai-welcome"><span class="ai-welcome-icon">${icon('sparkles')}</span><h3>一起读懂，再向前一步</h3><p>选中文字后右键「问 AI」<br>或按 ⌘ / Ctrl + J</p><div class="ai-starters"><button data-ai="starter" data-prompt="解释这一节的核心概念，并举一个例子">解释这一节</button><button data-ai="starter" data-prompt="梳理这篇笔记的逻辑，指出值得继续研究的问题">梳理研究思路</button><button data-ai="starter" data-prompt="检查所选内容的表述和推导，给出改进版本">帮我改写</button></div></div>`;
+    container.dataset.rendered = 'true';
+    restoreConversationView(container, view);
+    updateLatestButton();
+  }
+
+  function updateLatestButton() {
+    const container = panel.querySelector('.ai-messages');
+    const control = panel.querySelector('.ai-latest');
+    if (container && control) {
+      control.hidden = container.scrollHeight - container.scrollTop - container.clientHeight < 45;
+    }
+  }
+
+  function updateStreamingMessage() {
+    const container = panel.querySelector('.ai-messages');
+    if (!busy || container?.dataset.conversationId !== busy.target.id) {
+      return;
+    }
+    const follow = container.scrollHeight - container.scrollTop - container.clientHeight < 45;
+    const message = container.querySelector(`[data-message-id="${CSS.escape(busy.answer.id)}"] .ai-message-body`);
+    message.textContent = busy.answer.content || '正在连接…';
+    if (follow) {
+      container.scrollTop = container.scrollHeight;
+    }
+    updateLatestButton();
+  }
+
+  function finishVisibleAnswer(id, answer) {
+    const container = panel.querySelector('.ai-messages');
+    if (!container) {
+      return;
+    }
+    const view = captureConversationView(container);
+    if (container.dataset.conversationId === id) {
+      const message = container.querySelector(`[data-message-id="${CSS.escape(answer.id)}"]`);
+      message.outerHTML = messageMarkup(answer);
+      restoreConversationView(container, view);
+    }
+    panel.querySelector('.ai-compose-tools > button:last-child').outerHTML = composerSubmit();
+    updateLatestButton();
+    rememberView();
   }
 
   async function send(prompt) {
@@ -142,7 +344,7 @@ export async function createAiWorkspace(host) {
     }
     const request = buildRequest(conversation, host.pages(), prompt.trim());
     const target = conversation;
-    if (!target.messages.length) {
+    if (!target.messages.length && !target.customTitle) {
       target.title = prompt.trim().replace(/\s+/g, ' ').slice(0, 36);
     }
     const answer = { id: host.createId(), role: 'assistant', content: '', status: 'streaming', sources: request.sources };
@@ -156,9 +358,10 @@ export async function createAiWorkspace(host) {
     const job = { id: host.createId(), target, answer, profile: config.active, web: target.web, cancelled: false, started: false, done, finish };
     busy = job;
     render();
+    renderMessages(true);
     try {
       await enqueueSave(target);
-      await store.aiSaveConfig(config, job.profile, null);
+      await persistConfig(job.profile);
       if (job.cancelled) {
         return;
       }
@@ -183,8 +386,10 @@ export async function createAiWorkspace(host) {
       }
       busy = null;
       await enqueueSave(target).catch(() => {});
-      if (conversation.id === target.id) {
-        render();
+      if (historyVisible) {
+        await history.refresh();
+      } else {
+        finishVisibleAnswer(target.id, answer);
       }
       job.finish();
     }
@@ -198,9 +403,7 @@ export async function createAiWorkspace(host) {
     if (!streamFrame) {
       streamFrame = setTimeout(() => {
         streamFrame = null;
-        if (busy?.target.id === conversation.id) {
-          renderMessages();
-        }
+        updateStreamingMessage();
       }, 100);
     }
     if (Date.now() - lastPartialSave > 2000) {
@@ -209,18 +412,27 @@ export async function createAiWorkspace(host) {
     }
   });
 
-  function show() {
+  async function show() {
     open = true;
     panel.hidden = false;
     app.classList.add('ai-open');
     app.style.setProperty('--ai-width', `${config.width}px`);
     if (!conversation) {
-      newConversation(host.capture());
+      render();
+      const last = index.find(entry => entry.id === config.lastConversationId) || index[0];
+      if (last) {
+        await loadConversation(last.id);
+      } else {
+        newConversation(host.capture());
+      }
     }
     document.querySelector('[data-action="toggleAi"]')?.setAttribute('aria-pressed', 'true');
   }
 
   function hide() {
+    rememberInput();
+    rememberView();
+    history.close();
     open = false;
     panel.hidden = true;
     app.classList.remove('ai-open');
@@ -236,18 +448,37 @@ export async function createAiWorkspace(host) {
     }
   }
 
-  async function loadConversation(id) {
+  async function loadConversation(id, options = {}) {
+    const version = ++conversationRequest;
     rememberInput();
-    conversation = cache.get(id) || await store.aiReadConversation(id);
-    cache.set(id, conversation);
-    for (const message of conversation.messages) {
+    rememberView();
+    const target = cache.get(id) || await store.aiReadConversation(id);
+    if (version !== conversationRequest || deletedConversations.has(id)) {
+      return;
+    }
+    rememberInput();
+    rememberView();
+    conversation = target;
+    cache.set(id, target);
+    for (const message of target.messages) {
       if (message.status === 'streaming' && busy?.target.id !== id) {
         message.status = 'stopped';
         message.error = '上次生成被中断';
       }
     }
-    historyVisible = false;
+    historyVisible = options.keepHistory === true;
+    history.close();
+    rememberLastConversation(id);
     render();
+    const match = options.query && matchingMessage(target, options.query);
+    if (match && !historyVisible) {
+      const message = panel.querySelector(`[data-message-id="${CSS.escape(match)}"]`);
+      message.scrollIntoView({ block: 'start' });
+      message.classList.add('ai-history-match');
+      setTimeout(() => message.classList.remove('ai-history-match'), 1600);
+      rememberView();
+      updateLatestButton();
+    }
   }
 
   function notePicker(query = '') {
@@ -270,6 +501,7 @@ export async function createAiWorkspace(host) {
         break;
       case 'history':
         historyVisible = !historyVisible;
+        history.close();
         render();
         break;
       case 'load':
@@ -281,33 +513,20 @@ export async function createAiWorkspace(host) {
       case 'stop':
         await stop();
         break;
-      case 'rename': {
-        const title = panel.querySelector('.ai-conversation-title');
-        title.innerHTML = `<input class="input" id="aiRename" aria-label="会话名称" value="${escapeHtml(conversation.title)}">`;
-        title.querySelector('input').focus();
+      case 'rename':
+        history.rename(conversation.id);
         break;
-      }
-      case 'delete': {
-        const row = control.closest('.ai-history-row');
-        row.innerHTML = `<span>删除这段会话？</span><button data-ai="confirm-delete" data-id="${escapeHtml(control.dataset.id)}">删除</button><button data-ai="history">取消</button>`;
+      case 'return':
+        historyVisible = false;
+        history.close();
+        await show();
+        render();
         break;
-      }
-      case 'confirm-delete': {
-        if (busy?.target.id === control.dataset.id) {
-          toast('请先停止此会话的生成');
-          break;
-        }
-        await saving.catch(() => {});
-        await store.aiDeleteConversation?.(control.dataset.id);
-        index = index.filter(entry => entry.id !== control.dataset.id);
-        cache.delete(control.dataset.id);
-        if (conversation.id === control.dataset.id) {
-          newConversation();
-        } else {
-          render();
-        }
+      case 'latest':
+        panel.querySelector('.ai-messages').scrollTop = panel.querySelector('.ai-messages').scrollHeight;
+        rememberView();
+        updateLatestButton();
         break;
-      }
       case 'current':
         conversation.context = captured || host.capture();
         render();
@@ -364,7 +583,7 @@ export async function createAiWorkspace(host) {
       }
     }
     if (conversation.messages.length && ['current','detach-context','detach','attach-note'].includes(action)) {
-      await enqueueSave(conversation);
+      await enqueueSave(conversation, false);
     }
   }
 
@@ -410,7 +629,7 @@ export async function createAiWorkspace(host) {
     if (keys[event.target.id]) {
       conversation[keys[event.target.id]] = event.target.checked;
       if (conversation.messages.length) {
-        void enqueueSave(conversation).catch(() => {});
+        void enqueueSave(conversation, false).catch(() => {});
       }
     }
     if (event.target.id === 'aiProvider') {
@@ -419,7 +638,7 @@ export async function createAiWorkspace(host) {
         conversation.web = false;
       }
       render();
-      void store.aiSaveConfig?.(config, config.active, null).catch(error => toast(String(error)));
+      void persistConfig().catch(error => toast(String(error)));
     }
   });
   panel.addEventListener('keydown', event => {
@@ -450,10 +669,30 @@ export async function createAiWorkspace(host) {
       void send(event.target.value);
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      panel.querySelector('.ai-note-picker').hidden = true;
+      const picker = panel.querySelector('.ai-note-picker');
+      if (picker && !picker.hidden) {
+        picker.hidden = true;
+      } else if (historyVisible) {
+        historyVisible = false;
+        history.close();
+        render();
+      }
       event.stopPropagation();
     }
   });
+
+  panel.addEventListener('scroll', event => {
+    if (event.target.classList.contains('ai-messages')) {
+      clearTimeout(viewCaptureTimer);
+      viewCaptureTimer = setTimeout(rememberView, 150);
+      updateLatestButton();
+    }
+  }, { capture: true, passive: true });
+  panel.addEventListener('toggle', event => {
+    if (event.target.classList.contains('ai-sources')) {
+      rememberView();
+    }
+  }, true);
 
   panel.addEventListener('pointerdown', event => {
     if (event.target.closest('[data-ai="current"], [data-ai="preview"], [data-ai="new"]')) {
@@ -472,7 +711,7 @@ export async function createAiWorkspace(host) {
     const end = () => {
       document.removeEventListener('pointermove', resize);
       document.removeEventListener('pointerup', end);
-      void store.aiSaveConfig?.(config, config.active, null).catch(error => toast(String(error)));
+      void persistConfig().catch(error => toast(String(error)));
     };
     document.addEventListener('pointermove', resize);
     document.addEventListener('pointerup', end, { once: true });
@@ -513,9 +752,9 @@ export async function createAiWorkspace(host) {
       }
       readFields();
       const secret = clear ? '' : settingsDialog.querySelector('#aiSecret')?.value || null;
-      await store.aiSaveConfig(draft, selected, secret);
-      config = structuredClone(draft);
-      if (!['codex','deepseek','openai'].includes(selected)) {
+      config = { ...config, active: selected, profiles: structuredClone(draft.profiles) };
+      await persistConfig(selected, secret);
+      if (conversation && !['codex','deepseek','openai'].includes(selected)) {
         conversation.web = false;
       }
       render();
@@ -570,18 +809,22 @@ export async function createAiWorkspace(host) {
       if (open) {
         hide();
       } else {
-        show();
+        void show().catch(error => toast(String(error)));
       }
     },
     get opened() { return open; },
     ask(context) {
-      show();
-      conversation.context = context;
-      render();
-      panel.querySelector('#aiPrompt').focus();
-      if (conversation.messages.length) {
-        void enqueueSave(conversation).catch(() => {});
-      }
+      void (async () => {
+        await show();
+        historyVisible = false;
+        history.close();
+        conversation.context = context;
+        render();
+        panel.querySelector('#aiPrompt').focus();
+        if (conversation.messages.length) {
+          await enqueueSave(conversation, false);
+        }
+      })().catch(error => toast(String(error)));
     },
     async flush(stopGenerating = false) {
       if (stopGenerating && busy) {
@@ -590,24 +833,32 @@ export async function createAiWorkspace(host) {
         await job.done;
       }
       clearTimeout(draftTimer);
+      clearTimeout(viewCaptureTimer);
       rememberInput();
+      rememberView();
       if (conversation?.draft) {
-        await enqueueSave(conversation);
+        await enqueueSave(conversation, false);
       }
       for (const [id, snapshot] of unsavedConversations) {
         await enqueueSave(cache.get(id) || snapshot);
       }
+      await saveViews();
       await saving;
+      await configSaving;
     },
     async reload() {
       const loaded = store.aiLoad ? await store.aiLoad() : { config: null, conversations: [] };
       config = loaded.config || structuredClone(DEFAULT_AI_CONFIG);
       index = loaded.conversations;
+      panel.innerHTML = '';
       cache.clear();
       draftInputs.clear();
+      pendingViews.clear();
+      deletedConversations.clear();
       conversation = null;
       if (open) {
-        newConversation();
+        historyVisible = false;
+        await show();
       }
     },
   };

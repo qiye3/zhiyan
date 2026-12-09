@@ -1,3 +1,4 @@
+mod history;
 mod keychain;
 mod protocol;
 
@@ -53,19 +54,7 @@ pub fn ai_load(store: State<'_, crate::Store>) -> AiResult<Value> {
         )
         .optional()
         .map_err(error)?;
-    let mut statement = database
-        .prepare("SELECT id,title,updated_at FROM ai_conversations ORDER BY updated_at DESC")
-        .map_err(error)?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok(json!({
-                "id": row.get::<_, String>(0)?,
-                "title": row.get::<_, String>(1)?,
-                "updatedAt": row.get::<_, String>(2)?,
-            }))
-        })
-        .map_err(error)?;
-    let conversations = rows.collect::<Result<Vec<_>, _>>().map_err(error)?;
+    let conversations = history::list(database, "")?;
     Ok(
         json!({"config": config.map(|text| serde_json::from_str::<Value>(&text)).transpose().map_err(error)?, "conversations":conversations}),
     )
@@ -74,16 +63,25 @@ pub fn ai_load(store: State<'_, crate::Store>) -> AiResult<Value> {
 #[tauri::command]
 pub fn ai_read_conversation(store: State<'_, crate::Store>, id: String) -> AiResult<Value> {
     let database = store.0.lock().map_err(error)?;
-    let text: String = database
-        .as_ref()
-        .map_err(Clone::clone)?
-        .query_row(
-            "SELECT payload_json FROM ai_conversations WHERE id=?1",
-            [&id],
-            |row| row.get(0),
-        )
-        .map_err(error)?;
-    serde_json::from_str(&text).map_err(error)
+    history::read(database.as_ref().map_err(Clone::clone)?, &id)?
+        .ok_or_else(|| "会话已不存在".to_owned())
+}
+
+#[tauri::command]
+pub async fn ai_list_conversations(app: tauri::AppHandle, query: String) -> AiResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<crate::Store>();
+        let database = store.0.lock().map_err(error)?;
+        history::list(database.as_ref().map_err(Clone::clone)?, &query)
+    })
+    .await
+    .map_err(error)?
+}
+
+#[tauri::command]
+pub fn ai_save_view(store: State<'_, crate::Store>, id: String, view: Value) -> AiResult<()> {
+    let database = store.0.lock().map_err(error)?;
+    history::save_view(database.as_ref().map_err(Clone::clone)?, &id, &view)
 }
 
 #[tauri::command]

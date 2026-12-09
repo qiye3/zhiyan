@@ -624,7 +624,7 @@ function renderTop() {
     ${ib('right','forward','前进',!homeVisible && forwardStack.length ? '' : 'disabled')}
     ${panels}<span class="spacer" data-window-drag></span>
     <button class="quicksearch" data-action="search">${I('search')}<span>搜索…</span><kbd>⌘ K</kbd></button>
-    ${ib('network','toggleAi','知研 AI（⌘ / Ctrl + J）',`aria-pressed="${!!ai?.opened}"`)}
+    ${ib('sparkles','toggleAi','知研 AI（⌘ / Ctrl + J）',`aria-pressed="${!!ai?.opened}"`)}
     ${ib(dark ? 'sun' : 'moon','themeToggle','切换主题')}`;
 }
 function renderNav() {
