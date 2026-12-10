@@ -29,7 +29,7 @@ pub fn list(database: &Connection, query: &str) -> Result<Value, String> {
                 AND instr(lower(draft),term.value)=0
                 AND instr(lower(context_title || ' ' || note_titles),term.value)=0
                 AND NOT EXISTS (SELECT 1 FROM json_each(payload_json,'$.messages') AS message
-                    WHERE instr(lower(COALESCE(json_extract(message.value,'$.content'),'')),term.value)>0)
+                    WHERE instr(lower(COALESCE(json_extract(message.value,'$.content'),'') || ' ' || COALESCE(json_extract(message.value,'$.quote.text'),'') || ' ' || COALESCE(json_extract(message.value,'$.quote.title'),'')),term.value)>0)
         )
         ORDER BY updated_at DESC,id"
     ).map_err(|error| error.to_string())?;
@@ -103,7 +103,7 @@ mod tests {
             )
             .unwrap();
         let conversation = json!({
-            "messages":[{"id":"first","content":"pandas 数据处理"},{"id":"second","content":"回答正文"}],
+            "messages":[{"id":"first","content":"pandas 数据处理","quote":{"title":"原文标题","text":"当时引用的推导"}},{"id":"second","content":"回答正文"}],
             "context":{"id":"note","title":"旧标题"},"noteIds":[],"draft":""
         });
         database
@@ -124,6 +124,7 @@ mod tests {
         assert_eq!(entries[0]["noteIds"], json!(["note"]));
         assert_eq!(list(&database, "%").unwrap(), json!([]));
         assert_eq!(list(&database, "不存在").unwrap(), json!([]));
+        assert_eq!(list(&database, "引用的推导").unwrap()[0]["id"], "chat");
     }
 
     #[test]

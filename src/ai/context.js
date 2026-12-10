@@ -1,3 +1,5 @@
+import { messageWithQuote } from './quotes.js';
+
 const STOP_WORDS = new Set(['研究', '相关', '内容', '资料', '笔记', '文章', '帮我', '梳理', '什么', '如何', '为什么', '怎么', '是否', '这个', '那个', '一下', '解释', '请问', '可以', '以及', 'the', 'and', 'with', 'this', 'that', 'from', 'about']);
 
 export const SYSTEM_PROMPT = `你是知研的研究与写作助手。用中文清晰回答，保留数学公式和代码的原始含义。
@@ -95,6 +97,7 @@ export function buildRequest(conversation, pages, prompt) {
   const sources = [];
   const fragments = [];
   const context = conversation.context;
+  let quote = null;
   if (context && byId.has(context.id)) {
     const asksWholePage = /全文|整篇|整份|通篇|梳理这篇笔记|总结这篇|概括这篇|whole (?:article|note|document)/i.test(prompt);
     const fullPage = conversation.fullPage || asksWholePage;
@@ -104,6 +107,17 @@ export function buildRequest(conversation, pages, prompt) {
     const relative = fullPage ? context.from : context.from - offset;
     const start = Math.max(0, relative - 5000);
     const excerpt = text.slice(start, start + (fullPage ? 50000 : 14000));
+    let quoteScope = fullPage ? '全文片段' : '小节原文';
+    if (context.selected) {
+      quoteScope = '选区原文';
+    }
+    quote = {
+      pageId: context.id,
+      title: context.title,
+      sectionTitle: context.sectionTitle,
+      text: context.selected || excerpt,
+      scope: quoteScope,
+    };
     sources.push({
       kind: 'library', id: context.id, title: context.title,
       scope: fullPage ? '全文' : '选区与小节',
@@ -125,9 +139,9 @@ export function buildRequest(conversation, pages, prompt) {
     }
   }
   const history = conversation.messages.filter(message => ['user', 'assistant'].includes(message.role) && message.content.trim() && message.status !== 'error').slice(-16);
-  const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...history.map(message => ({ role: message.role, content: message.content }))];
+  const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...history.map(message => ({ role: message.role, content: messageWithQuote(message) }))];
   messages.push({ role: 'user', content: `联网搜索：${conversation.web ? '已启用，可按需要检索并附上可点击 URL' : '未启用'}\n\n<reference_material>\n${fragments.join('\n\n---\n\n')}\n</reference_material>\n\n我的问题：\n${prompt}` });
-  return { messages, sources };
+  return { messages, sources, quote };
 }
 
 export function planWrite(context, currentBody, markdown, operation) {

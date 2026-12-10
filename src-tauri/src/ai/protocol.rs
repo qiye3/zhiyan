@@ -19,13 +19,15 @@ impl Answer {
             );
         }
         match provider {
-            "codex" => self.codex(event),
             "openai" => self.responses(event),
             _ => self.chat(event),
         }
     }
 
     fn append(&mut self, delta: &str) -> Option<String> {
+        if delta.is_empty() {
+            return None;
+        }
         self.text.push_str(delta);
         Some(delta.to_owned())
     }
@@ -109,31 +111,33 @@ impl Answer {
             }));
         }
     }
+}
 
-    fn codex(&mut self, event: &Value) -> Option<String> {
-        match event["type"].as_str() {
-            Some("item.completed") if event["item"]["type"] == "agent_message" => {
-                let text = event["item"]["text"].as_str().unwrap_or("");
-                // CLI 同时发送过程说明和最终消息；落盘的回答采用最后一条，避免写入研究笔记时混入过程说明。
-                self.text = text.to_owned();
-                Some(text.to_owned())
+pub fn phase(provider: &str, event: &Value) -> Option<&'static str> {
+    if provider == "openai" {
+        match event["type"].as_str()? {
+            "response.created" | "response.in_progress" => Some("processing"),
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                Some("thinking")
             }
-            Some("turn.completed") => {
-                self.finished = true;
-                None
+            "response.web_search_call.in_progress" | "response.web_search_call.searching" => {
+                Some("searching")
             }
-            Some("turn.failed" | "error") => {
-                self.error = Some(
-                    event["error"]["message"]
-                        .as_str()
-                        .or_else(|| event["message"].as_str())
-                        .unwrap_or("Codex 生成失败")
-                        .into(),
-                );
-                None
+            "response.web_search_call.completed" => Some("processing"),
+            "response.output_item.added" if event["item"]["type"] == "reasoning" => {
+                Some("thinking")
             }
             _ => None,
         }
+    } else if event["choices"][0]["delta"]["reasoning_content"]
+        .as_str()
+        .is_some_and(|text| !text.is_empty())
+    {
+        Some("thinking")
+    } else if event["choices"][0]["delta"]["tool_calls"].is_array() {
+        Some("searching")
+    } else {
+        None
     }
 }
 
@@ -167,18 +171,6 @@ pub fn request_body(
     body
 }
 
-pub fn codex_model_arguments(model: &str, effort: Option<&str>) -> Vec<String> {
-    let mut arguments = Vec::new();
-    if !model.is_empty() {
-        arguments.extend(["--model".to_owned(), model.to_owned()]);
-    }
-    if let Some(effort) = effort.filter(|effort| !effort.is_empty() && *effort != "default") {
-        arguments.push("-c".into());
-        arguments.push(format!("model_reasoning_effort={}", json!(effort)));
-    }
-    arguments
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,16 +186,6 @@ mod tests {
         assert_eq!(deepseek["reasoning_effort"], "none");
         assert!(deepseek["tools"].is_array());
         assert!(request_body("openai", "selected", &messages, false, None)["reasoning"].is_null());
-        assert_eq!(
-            codex_model_arguments("selected", Some("max")),
-            vec![
-                "--model",
-                "selected",
-                "-c",
-                "model_reasoning_effort=\"max\""
-            ]
-        );
-        assert!(codex_model_arguments("", None).is_empty());
     }
 
     #[test]
@@ -225,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_and_codex_preserve_code_and_surface_errors() {
+    fn chat_preserves_code_and_surface_errors() {
         let mut answer = Answer::default();
         answer.accept(
             "deepseek",
@@ -237,21 +219,22 @@ mod tests {
             &json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
         );
         assert!(answer.finished);
-        let mut codex = Answer::default();
-        codex.accept(
-            "codex",
-            &json!({"type":"item.completed","item":{"type":"agent_message","text":"回答"}}),
+        answer.accept("deepseek", &json!({"error":{"message":"未登录"}}));
+        assert_eq!(answer.error.as_deref(), Some("未登录"));
+        assert_eq!(
+            phase(
+                "deepseek",
+                &json!({"choices":[{"delta":{"reasoning_content":"thinking"}}]})
+            ),
+            Some("thinking")
         );
-        codex.accept(
-            "codex",
-            &json!({"type":"item.completed","item":{"type":"agent_message","text":"最终回答"}}),
+        assert_eq!(
+            phase(
+                "openai",
+                &json!({"type":"response.web_search_call.searching"})
+            ),
+            Some("searching")
         );
-        assert_eq!(codex.text, "最终回答");
-        codex.accept(
-            "codex",
-            &json!({"type":"turn.failed","error":{"message":"未登录"}}),
-        );
-        assert_eq!(codex.error.as_deref(), Some("未登录"));
     }
 
     #[test]

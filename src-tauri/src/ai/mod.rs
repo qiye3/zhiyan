@@ -1,3 +1,4 @@
+mod codex;
 mod history;
 mod keychain;
 mod models;
@@ -220,10 +221,17 @@ fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value>
     validate_profile(&request.profile)?;
     let config = load_config(app)?;
     let profile = &config["profiles"][&request.profile];
-    let (mut child, input) = if request.profile == "codex" {
-        codex_process(app, profile, &request)?
+    let directory = app
+        .path()
+        .app_data_dir()
+        .map_err(error)?
+        .join("ai-workspace");
+    let is_codex = request.profile == "codex";
+    let (mut child, input) = if is_codex {
+        (codex::spawn(profile, &directory, request.web)?, None)
     } else {
-        api_process(profile, &request)?
+        let (child, input) = api_process(profile, &request)?;
+        (child, Some(input))
     };
     let mut stdin = child.stdin.take().ok_or("无法连接 AI 输入")?;
     let stdout = child.stdout.take().ok_or("无法读取 AI 回答")?;
@@ -241,9 +249,6 @@ fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value>
             return Err("生成已停止".into());
         }
     }
-    // curl 请求体和密钥只经过 stdin；不进入命令参数、临时文件或日志。
-    let write_result = stdin.write_all(input.as_bytes());
-    drop(stdin);
     let errors = std::thread::spawn(move || {
         let mut text = String::new();
         for line in BufReader::new(stderr).lines() {
@@ -258,16 +263,25 @@ fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value>
         }
         text
     });
-    let stream_result = write_result.map_err(error).and_then(|_| {
-        read_answer(stdout, &request.profile, |delta| {
-            app.emit(
-                "ai-stream",
-                json!({"requestId":request.request_id,"delta":delta}),
-            )
-            .map_err(error)
-        })
-    });
-    if stream_result.is_err() {
+    let emit_update = |mut update: Value| {
+        update["requestId"] = json!(request.request_id);
+        app.emit("ai-stream", update).map_err(error)
+    };
+    let stream_result = if let Some(input) = input {
+        // curl 请求体和密钥只经过 stdin；不进入命令参数、临时文件或日志。
+        let written = stdin.write_all(input.as_bytes()).map_err(error);
+        drop(stdin);
+        written.and_then(|_| read_answer(stdout, &request.profile, emit_update))
+    } else {
+        let model = request
+            .model
+            .as_deref()
+            .or_else(|| profile["model"].as_str())
+            .unwrap_or("");
+        codex::read_answer(stdin, stdout, &request, model, &directory, emit_update)
+    };
+    // app-server 在回合完成后仍监听 stdin；结束当前临时进程，释放连接。
+    if is_codex || stream_result.is_err() {
         let _ = process.lock().map_err(error)?.kill();
     }
     let status = process.lock().map_err(error)?.wait().map_err(error);
@@ -276,7 +290,7 @@ fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value>
     if let Some(error) = answer.error {
         return Err(error);
     }
-    if !status?.success() {
+    if !status?.success() && !is_codex {
         return Err(if stderr.trim().is_empty() {
             "生成已停止".into()
         } else {
@@ -292,15 +306,14 @@ fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value>
 fn read_answer(
     output: impl std::io::Read,
     provider: &str,
-    mut on_delta: impl FnMut(String) -> AiResult<()>,
+    mut on_update: impl FnMut(Value) -> AiResult<()>,
 ) -> AiResult<protocol::Answer> {
     let mut answer = protocol::Answer::default();
     let mut error_body = String::new();
+    let mut phase = "connecting";
     for line in BufReader::new(output).lines() {
         let line = line.map_err(error)?;
-        let data = if provider == "codex" {
-            line.as_str()
-        } else if let Some(data) = line.strip_prefix("data:") {
+        let data = if let Some(data) = line.strip_prefix("data:") {
             data.trim()
         } else {
             // HTTP 错误可能是多行 JSON；不要把第一行的左花括号当作损坏的流。
@@ -318,7 +331,13 @@ fn read_answer(
         let event: Value =
             serde_json::from_str(data).map_err(|_| "AI 服务返回了无法识别的数据".to_owned())?;
         if let Some(delta) = answer.accept(provider, &event) {
-            on_delta(delta)?;
+            phase = "generating";
+            on_update(json!({"delta":delta,"phase":phase}))?;
+        } else if let Some(next) = protocol::phase(provider, &event) {
+            if next != phase {
+                phase = next;
+                on_update(json!({"phase":phase}))?;
+            }
         }
     }
     if !error_body.is_empty() {
@@ -327,76 +346,6 @@ fn read_answer(
         answer.accept(provider, &event);
     }
     Ok(answer)
-}
-
-fn codex_process(
-    app: &tauri::AppHandle,
-    profile: &Value,
-    request: &GenerateRequest,
-) -> AiResult<(Child, String)> {
-    let executable = models::codex_path(profile)?;
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(error)?
-        .join("ai-workspace");
-    std::fs::create_dir_all(&directory).map_err(error)?;
-    let mut command = Command::new(executable);
-    command
-        .args([
-            "exec",
-            "--ignore-user-config",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
-            "--json",
-            "--color",
-            "never",
-            "--cd",
-        ])
-        .arg(directory)
-        .args([
-            "-c",
-            "features.shell_tool=false",
-            "-c",
-            "mcp_servers={}",
-            "-c",
-        ])
-        .arg(if request.web {
-            "web_search=\"live\""
-        } else {
-            "web_search=\"disabled\""
-        });
-    let model = request
-        .model
-        .as_deref()
-        .or_else(|| profile["model"].as_str())
-        .unwrap_or("");
-    for argument in protocol::codex_model_arguments(model, request.effort.as_deref()) {
-        command.arg(argument);
-    }
-    let messages = request.messages.as_array().ok_or("对话内容无效")?;
-    let prompt = messages
-        .iter()
-        .map(|message| {
-            format!(
-                "<{}>\n{}\n</{}>",
-                message["role"].as_str().unwrap_or("user"),
-                message["content"].as_str().unwrap_or(""),
-                message["role"].as_str().unwrap_or("user")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let child = command
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(error)?;
-    Ok((child, prompt))
 }
 
 fn api_process(profile: &Value, request: &GenerateRequest) -> AiResult<(Child, String)> {
@@ -472,6 +421,22 @@ mod tests {
         assert_eq!(answer.text, "答案");
         assert_eq!(answer.sources[0]["url"], "https://example.com");
         assert!(answer.finished);
+    }
+
+    #[test]
+    fn reasoning_stage_is_visible_without_copying_reasoning_into_answer() {
+        let thinking = json!({"choices":[{"delta":{"content":"","reasoning_content":"内部思考"}}]});
+        let text = json!({"choices":[{"delta":{"content":"正文"},"finish_reason":"stop"}]});
+        let stream = format!("data: {thinking}\n\ndata: {text}\n\n");
+        let mut updates = Vec::new();
+        let answer = read_answer(stream.as_bytes(), "deepseek", |update| {
+            updates.push(update);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(updates[0], json!({"phase":"thinking"}));
+        assert_eq!(updates[1]["phase"], "generating");
+        assert_eq!(answer.text, "正文");
     }
 
     #[test]

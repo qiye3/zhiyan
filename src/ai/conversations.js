@@ -1,3 +1,5 @@
+import { messageWithQuote } from './quotes.js';
+
 export function conversationSummary(conversation) {
   const lastMessage = conversation.messages.findLast(message => message.content.trim());
   const preview = conversation.draft || lastMessage?.content || '';
@@ -21,11 +23,15 @@ export function matchingMessage(conversation, query) {
   if (!terms.length) {
     return null;
   }
-  return conversation.messages.find(message => terms.every(term => message.content.toLowerCase().includes(term)))?.id || null;
+  const match = conversation.messages.find(message => {
+    const content = messageWithQuote(message).toLowerCase();
+    return terms.every(term => content.includes(term));
+  });
+  return match?.id || null;
 }
 
 export function matchesConversation(conversation, query, noteTitles) {
-  const content = [conversation.title, conversation.draft, ...conversation.messages.map(message => message.content), ...noteTitles].join('\n').toLowerCase();
+  const content = [conversation.title, conversation.draft, ...conversation.messages.map(messageWithQuote), ...noteTitles].join('\n').toLowerCase();
   return conversationTerms(query).every(term => content.includes(term));
 }
 
@@ -83,12 +89,16 @@ export function captureConversationView(container) {
     anchor: message?.dataset.messageId || null,
     offset: message ? top - message.getBoundingClientRect().top : 0,
     sources: [...container.querySelectorAll('.ai-sources[open]')].map(element => element.closest('[data-message-id]').dataset.messageId),
+    quotes: [...container.querySelectorAll('.ai-quote[open]')].map(element => element.closest('[data-message-id]').dataset.messageId),
   };
 }
 
 export function restoreConversationView(container, view) {
   for (const id of view?.sources || []) {
     container.querySelector(`[data-message-id="${CSS.escape(id)}"] .ai-sources`)?.setAttribute('open', '');
+  }
+  for (const id of view?.quotes || []) {
+    container.querySelector(`[data-message-id="${CSS.escape(id)}"] .ai-quote`)?.setAttribute('open', '');
   }
   if (!view || view.following) {
     container.scrollTop = container.scrollHeight;

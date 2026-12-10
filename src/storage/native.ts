@@ -38,8 +38,8 @@ export const nativeStore = {
   async aiCancel(requestId: string) {
     await invoke('ai_cancel', { requestId });
   },
-  async onAiStream(callback: (event: {requestId: string; delta: string}) => void) {
-    return listen<{requestId: string; delta: string}>('ai-stream', event => callback(event.payload));
+  async onAiStream(callback: (event: {requestId: string; delta?: string; text?: string; phase?: string}) => void) {
+    return listen<{requestId: string; delta?: string; text?: string; phase?: string}>('ai-stream', event => callback(event.payload));
   },
 
   async apiConnectionInfo() {

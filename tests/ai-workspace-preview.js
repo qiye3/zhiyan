@@ -94,6 +94,15 @@ Object.assign(browserStore, {
       throw new Error('隔离测试：服务连接失败');
     }
     const text = '## 修改建议\n\n这是隔离测试回答，公式 $x^2$。\n\n```python\nimport numpy as np\n```\n\n[网页资料](https://example.com/research)';
+    for (const phase of ['thinking', 'searching']) {
+      onStream({ requestId: request.requestId, phase });
+      if (window.aiTest.phaseDelay) {
+        await new Promise(resolve => setTimeout(resolve, window.aiTest.phaseDelay));
+      }
+      if (cancelled.has(request.requestId)) {
+        throw new Error('生成已停止');
+      }
+    }
     for (let offset = 0; offset < text.length; offset += 12) {
       await new Promise(resolve => setTimeout(resolve, window.aiTest.slow ? 180 : 25));
       if (cancelled.has(request.requestId)) {
@@ -101,6 +110,7 @@ Object.assign(browserStore, {
       }
       onStream({ requestId: request.requestId, delta: text.slice(offset, offset + 12) });
     }
+    onStream({ requestId: request.requestId, text, phase: 'generating' });
     return { text, sources: [] };
   },
 });

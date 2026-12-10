@@ -29,6 +29,12 @@ test('构建请求附带选区和可跳转来源，关闭库内检索时不发�
   assert.equal(request.messages.length, 2);
   assert.match(request.messages[1].content, /联网搜索：未启用/);
   assert.doesNotMatch(request.messages[1].content, /不会发送/);
+  assert.equal(request.quote.text, context.selected);
+  conversation.messages.push({ role: 'user', content: '解释', quote: request.quote });
+  conversation.context = null;
+  const continued = buildRequest(conversation, [], '继续');
+  assert.match(continued.messages[1].content, /引用 \[\[sample\|设备研究\]\]/);
+  assert.ok(continued.messages[1].content.includes(context.selected));
 });
 
 test('替换、插入、追加都保护预览基线，新建笔记不依赖旧页面', () => {

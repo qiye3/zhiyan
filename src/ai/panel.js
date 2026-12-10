@@ -1,3 +1,4 @@
+import { generationProgress } from './progress.js';
 import { externalUrl } from '../editor/markdown.js';
 import { buildRequest } from './context.js';
 import { openWritePreview } from './write-preview.js';
@@ -313,11 +314,19 @@ export async function createAiWorkspace(host) {
     panel.querySelector('.ai-full-page').hidden = !context;
   }
 
+  function quoteMarkup(message) {
+    const quote = message.quote;
+    if (!quote) {
+      return '';
+    }
+    return `<details class="ai-quote"><summary><span class="ai-quote-title">引用 · ${escapeHtml(quote.title)}</span><span class="ai-quote-excerpt">${escapeHtml(quote.text)}</span></summary><div class="doc ai-quote-body">${markdown(quote.text)}</div><button class="ai-quote-source" data-ai="quote-source" data-message="${escapeHtml(message.id)}">${escapeHtml(quote.scope)}${quote.sectionTitle ? ` · ${escapeHtml(quote.sectionTitle)}` : ''} ${icon('right')}</button></details>`;
+  }
+
   function messageMarkup(message) {
     const pending = message.status === 'streaming';
     const sources = message.sources || [];
     const modelTitle = message.ai ? `${message.ai.model || '默认模型'} · ${effortLabels[message.ai.effort] || message.ai.effort}` : '';
-    return `<article class="ai-message ai-${message.role}" data-message-id="${escapeHtml(message.id)}"><div class="ai-message-label" title="${escapeHtml(modelTitle)}">${message.role === 'user' ? '你' : '知研 AI'}${pending ? '<span class="ai-generating">生成中…</span>' : ''}</div><div class="doc ai-message-body ${pending ? 'ai-streaming' : ''}">${pending || message.role === 'user' ? escapeHtml(message.content || '正在连接…') : markdown(message.content)}</div>${message.error ? `<div class="ai-error" role="alert">${escapeHtml(message.error)}</div>` : ''}
+    return `<article class="ai-message ai-${message.role}" data-message-id="${escapeHtml(message.id)}"><div class="ai-message-label" title="${escapeHtml(modelTitle)}">${message.role === 'user' ? '你' : '知研 AI'}${pending ? `<span class="ai-generating" role="status">${generationProgress(message)}</span>` : ''}</div>${quoteMarkup(message)}<div class="doc ai-message-body ${pending ? 'ai-streaming' : ''}">${pending || message.role === 'user' ? escapeHtml(message.content) : markdown(message.content)}</div>${message.error ? `<div class="ai-error" role="alert">${escapeHtml(message.error)}</div>` : ''}
     ${sources.length ? `<details class="ai-sources"><summary>来源 · ${sources.length}</summary>${sources.map((source, sourceIndex) => `<button data-ai="source" data-message="${escapeHtml(message.id)}" data-index="${sourceIndex}"><small>${source.kind === 'web' ? '网页' : '库内'}</small><span>${escapeHtml(source.title || source.url)}${source.scope ? ` · ${escapeHtml(source.scope)}` : ''}</span>${icon('right')}</button>`).join('')}</details>` : ''}
     ${message.role === 'assistant' && message.content && !pending ? `<div class="ai-answer-actions"><button data-ai="copy" data-id="${escapeHtml(message.id)}">复制</button><button data-ai="preview" data-id="${escapeHtml(message.id)}">预览并写入</button></div>` : ''}</article>`;
   }
@@ -327,11 +336,9 @@ export async function createAiWorkspace(host) {
     if (!container || !conversation) {
       return;
     }
-    let view = conversation.view;
+    let view = container.dataset.rendered ? captureConversationView(container) : conversation.view;
     if (forceBottom) {
-      view = { following: true };
-    } else if (container.dataset.rendered) {
-      view = captureConversationView(container);
+      view = { ...view, following: true };
     }
     container.innerHTML = conversation.messages.map(messageMarkup).join('') || `<div class="ai-welcome"><span class="ai-welcome-icon">${icon('sparkles')}</span><h3>一起读懂，再向前一步</h3><p>选中文字后右键「问 AI」<br>或按 ⌘ / Ctrl + J</p><div class="ai-starters"><button data-ai="starter" data-prompt="解释这一节的核心概念，并举一个例子">解释这一节</button><button data-ai="starter" data-prompt="梳理这篇笔记的逻辑，指出值得继续研究的问题">梳理研究思路</button><button data-ai="starter" data-prompt="检查所选内容的表述和推导，给出改进版本">帮我改写</button></div></div>`;
     container.dataset.rendered = 'true';
@@ -354,7 +361,11 @@ export async function createAiWorkspace(host) {
     }
     const follow = container.scrollHeight - container.scrollTop - container.clientHeight < 45;
     const message = container.querySelector(`[data-message-id="${CSS.escape(busy.answer.id)}"] .ai-message-body`);
-    message.textContent = busy.answer.content || '正在连接…';
+    if (message.textContent !== busy.answer.content) {
+      message.textContent = busy.answer.content;
+    }
+    const progress = message.closest('.ai-message').querySelector('.ai-generating');
+    progress.textContent = generationProgress(busy.answer);
     if (follow) {
       container.scrollTop = container.scrollHeight;
     }
@@ -391,8 +402,8 @@ export async function createAiWorkspace(host) {
     if (!target.messages.length && !target.customTitle) {
       target.title = prompt.trim().replace(/\s+/g, ' ').slice(0, 36);
     }
-    const answer = { id: host.createId(), role: 'assistant', content: '', status: 'streaming', sources: request.sources, ai: { ...selection } };
-    target.messages.push({ id: host.createId(), role: 'user', content: prompt.trim(), status: 'complete' }, answer);
+    const answer = { id: host.createId(), role: 'assistant', content: '', status: 'streaming', startedAt: Date.now(), phase: 'connecting', sources: request.sources, ai: { ...selection } };
+    target.messages.push({ id: host.createId(), role: 'user', content: prompt.trim(), status: 'complete', quote: request.quote }, answer);
     clearTimeout(draftTimer);
     target.draft = '';
     draftInputs.set(target.id, '');
@@ -401,6 +412,7 @@ export async function createAiWorkspace(host) {
     const done = new Promise(resolve => { finish = resolve; });
     const job = { id: host.createId(), target, answer, profile: selection.provider, model: selection.model, effort: selection.effort, web: target.web, cancelled: false, started: false, done, finish };
     busy = job;
+    const progressTimer = setInterval(updateStreamingMessage, 1000);
     render();
     renderMessages(true);
     try {
@@ -424,6 +436,7 @@ export async function createAiWorkspace(host) {
       answer.status = job.cancelled ? 'stopped' : 'error';
       answer.error = job.cancelled ? '已停止生成' : String(error);
     } finally {
+      clearInterval(progressTimer);
       if (job.cancelled) {
         answer.status = 'stopped';
         answer.error = '已停止生成';
@@ -443,7 +456,17 @@ export async function createAiWorkspace(host) {
     if (!busy || event.requestId !== busy.id || busy.cancelled) {
       return;
     }
-    busy.answer.content += event.delta;
+    if (typeof event.text === 'string') {
+      busy.answer.content = event.text;
+    } else if (event.delta) {
+      busy.answer.content += event.delta;
+    }
+    if (event.delta || event.text) {
+      busy.answer.phase = 'generating';
+    }
+    if (event.phase) {
+      busy.answer.phase = event.phase;
+    }
     if (!streamFrame) {
       streamFrame = setTimeout(() => {
         streamFrame = null;
@@ -522,6 +545,7 @@ export async function createAiWorkspace(host) {
     const match = options.query && matchingMessage(target, options.query);
     if (match && !historyVisible) {
       const message = panel.querySelector(`[data-message-id="${CSS.escape(match)}"]`);
+      message.querySelector('.ai-quote')?.setAttribute('open', '');
       message.scrollIntoView({ block: 'start' });
       message.classList.add('ai-history-match');
       setTimeout(() => message.classList.remove('ai-history-match'), 1600);
@@ -618,6 +642,11 @@ export async function createAiWorkspace(host) {
         const message = conversation.messages.find(message => message.id === control.dataset.id);
         const context = captured?.selected ? captured : conversation.context || host.capture();
         openWritePreview({ ...host, content: message.content, context });
+        break;
+      }
+      case 'quote-source': {
+        const quote = conversation.messages.find(message => message.id === control.dataset.message).quote;
+        await host.openPage(quote.pageId, quote.text.slice(0, 70));
         break;
       }
       case 'source': {
@@ -731,7 +760,7 @@ export async function createAiWorkspace(host) {
     }
   }, { capture: true, passive: true });
   panel.addEventListener('toggle', event => {
-    if (event.target.classList.contains('ai-sources')) {
+    if (event.target.matches('.ai-sources, .ai-quote')) {
       rememberView();
     }
   }, true);

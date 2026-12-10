@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { conversationSummary, groupConversations, matchingMessage, matchesConversation } from '../src/ai/conversations.js';
+import { generationProgress } from '../src/ai/progress.js';
 
 test('会话摘要保留关联笔记，优先显示草稿，并限制返回正文长度', () => {
   const conversation = {
@@ -34,4 +35,12 @@ test('搜索支持标题、内容、草稿和笔记的多词匹配，定位实�
   assert.equal(matchesConversation(conversation, '不存在', []), false);
   assert.equal(matchingMessage(conversation, 'pandas 条件'), 'second');
   assert.equal(matchingMessage(conversation, '公式'), null);
+  conversation.messages[0].quote = { pageId: 'note', title: '曾引用的笔记', text: '当时选中的独立原文' };
+  assert.equal(matchesConversation(conversation, '独立原文', []), true);
+  assert.equal(matchingMessage(conversation, '独立原文'), 'first');
+});
+
+test('生成进度根据实际阶段显示持续用时', () => {
+  assert.equal(generationProgress({ phase: 'thinking', startedAt: 1000 }, 5500), '思考中 · 4 秒');
+  assert.equal(generationProgress({ phase: 'generating', startedAt: 1000 }, 6500), '正在生成 · 5 秒');
 });

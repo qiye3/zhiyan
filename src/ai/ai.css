@@ -49,7 +49,7 @@
 .ai-message .doc .katex-display { font-size: .92em; overflow-x: auto; }
 .ai-message .doc table { font-size: 11px; }
 .ai-streaming, .ai-user .ai-message-body { white-space: pre-wrap; }
-.ai-generating { color: var(--faint); font-size: 10px; animation: ai-pulse 1.8s ease-in-out infinite; }
+.ai-generating { color: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; }
 @keyframes ai-pulse { 50% { opacity: .4; } }
 .ai-error { color: #d57c6c; background: color-mix(in srgb,#d57c6c 7%,transparent); font-size: 11px; line-height: 1.7; padding: 8px 10px; margin-top: 10px; border-radius: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-answer-actions { display: flex; gap: 15px; margin-top: 12px; color: var(--muted); font-size: 10px; }
@@ -167,3 +167,18 @@
   .ai-diff pre { height: 100px; min-height: 100px; }
 }
 @media (prefers-reduced-motion:reduce) { .ai-generating { animation: none; } }
+
+.ai-generating::before { content: ''; display: inline-block; width: 4px; height: 4px; margin-right: 5px; border-radius: 50%; background: var(--accent); animation: ai-pulse 1.8s ease-in-out infinite; vertical-align: middle; }
+.ai-streaming:empty { display: none; }
+.ai-quote { margin: 0 0 10px; padding: 7px 10px; border-left: 2px solid var(--accent); background: var(--hover); border-radius: 0 4px 4px 0; }
+.ai-quote summary { cursor: pointer; list-style: none; }
+.ai-quote summary::-webkit-details-marker { display: none; }
+.ai-quote-title { display: block; color: var(--muted); font-size: 10px; line-height: 1.7; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ai-quote-title::before { content: '▸'; margin-right: 5px; }
+.ai-quote[open] .ai-quote-title::before { content: '▾'; }
+.ai-quote-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 11px; line-height: 1.75; white-space: pre-wrap; }
+.ai-quote[open] .ai-quote-excerpt { display: none; }
+.ai-message .ai-quote-body { margin-top: 8px; max-height: 280px; overflow: auto; font-size: 12px; }
+.ai-quote-source { display: flex; align-items: center; gap: 5px; margin-top: 7px; padding: 0; color: var(--accent); font-size: 10px; }
+.ai-quote-source svg { width: 11px; height: 11px; }
+@media (prefers-reduced-motion:reduce) { .ai-generating::before { animation: none; } }
