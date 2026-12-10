@@ -85,3 +85,15 @@ export function applyHighlightColor(color, textColor = 'auto') {
     document.documentElement.style.setProperty(property, value);
   }
 }
+
+
+export function restoreHighlightThemes(settings) {
+  if (settings.highlightThemes) {
+    return structuredClone(settings.highlightThemes);
+  }
+  const legacy = {
+    background: settings.highlightColor || DEFAULT_HIGHLIGHT_COLOR,
+    text: settings.highlightTextColor || 'auto',
+  };
+  return { light: { ...legacy }, dark: { ...legacy } };
+}

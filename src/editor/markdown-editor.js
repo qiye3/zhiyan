@@ -166,6 +166,16 @@ export function mountMarkdownEditor(container, options) {
       const selection = view.state.selection.main;
       return [selection.from, selection.to];
     },
+    revealPosition(position) {
+      // CodeMirror 内部每个换行占一个位置；导入的 CRLF 正文仍保留原始换行。
+      const preceding = view.state.sliceDoc().slice(0, position).replace(/\r\n/g, '\n');
+      const anchor = Math.min(preceding.length, view.state.doc.length);
+      view.dispatch({
+        selection: { anchor },
+        effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 24 }),
+      });
+      view.focus();
+    },
     replaceRange(from, to, text) {
       view.dispatch({
         changes: { from, to, insert: text },

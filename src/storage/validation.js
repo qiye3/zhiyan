@@ -24,6 +24,18 @@ export function validateSnapshot(data){
  if (Object.hasOwn(data, 'highlightTextColor') && data.highlightTextColor !== 'auto' && !isThemeColor(data.highlightTextColor)) {
   fail('高亮文字颜色无效');
  }
+ if (Object.hasOwn(data, 'highlightThemes')) {
+  if (!obj(data.highlightThemes)) {
+   fail('深浅色高亮配置无效');
+  }
+  for (const mode of ['light', 'dark']) {
+   const palette = data.highlightThemes[mode];
+   if (!obj(palette) || !isThemeColor(palette.background)
+       || (palette.text !== 'auto' && !isThemeColor(palette.text))) {
+    fail('深浅色高亮配置无效');
+   }
+  }
+ }
  if (Object.hasOwn(data, 'uiZoom') && !isUiZoom(data.uiZoom)) {
   fail('界面缩放比例无效');
  }

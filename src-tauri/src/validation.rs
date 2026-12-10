@@ -168,7 +168,6 @@ fn validate_node(identifier: &str, node: &Value, nodes: &Map<String, Value>) -> 
 }
 
 pub fn validate(snapshot: &Value) -> Result<()> {
-
     if snapshot["format"] != "zhiyan-prototype-v1" {
         return Err("不支持的知识库格式".into());
     }
@@ -205,7 +204,6 @@ pub fn validate(snapshot: &Value) -> Result<()> {
     Ok(())
 }
 
-
 pub fn validate_settings(snapshot: &Value, nodes: &Map<String, Value>) -> Result<()> {
     if let Some(zoom) = snapshot.get("uiZoom") {
         let valid = zoom
@@ -213,6 +211,24 @@ pub fn validate_settings(snapshot: &Value, nodes: &Map<String, Value>) -> Result
             .is_some_and(|zoom| (70..=200).contains(&zoom) && zoom % 10 == 0);
         if !valid {
             return Err("界面缩放比例无效".into());
+        }
+    }
+    if let Some(themes) = snapshot.get("highlightThemes") {
+        for mode in ["light", "dark"] {
+            let palette = &themes[mode];
+            let valid_color = |color: &Value| {
+                color
+                    .as_str()
+                    .and_then(|color| color.strip_prefix('#'))
+                    .is_some_and(|digits| {
+                        digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+            };
+            if !valid_color(&palette["background"])
+                || (palette["text"] != "auto" && !valid_color(&palette["text"]))
+            {
+                return Err("深浅色高亮配置无效".into());
+            }
         }
     }
     if let Some(color) = snapshot.get("highlightTextColor") {
@@ -264,7 +280,11 @@ pub fn validate_settings(snapshot: &Value, nodes: &Map<String, Value>) -> Result
     Ok(())
 }
 
-pub fn validate_patch(settings: &Value, nodes: &Map<String, Value>, changed: &Map<String, Value>) -> Result<()> {
+pub fn validate_patch(
+    settings: &Value,
+    nodes: &Map<String, Value>,
+    changed: &Map<String, Value>,
+) -> Result<()> {
     validate_settings(settings, nodes)?;
     for (identifier, node) in changed {
         validate_node(identifier, node, nodes)?;
@@ -281,10 +301,31 @@ pub fn validate_patch(settings: &Value, nodes: &Map<String, Value>, changed: &Ma
         }
     }
     for module in MODULES {
-        let node = nodes.get(module).ok_or_else(|| format!("缺少基础模块：{module}"))?;
+        let node = nodes
+            .get(module)
+            .ok_or_else(|| format!("缺少基础模块：{module}"))?;
         if node["type"] != "module" || !node["parent"].is_null() {
             return Err(format!("基础模块无效：{module}"));
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod highlight_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn independent_highlight_colors_validate_before_restore() {
+        let mut settings = json!({"dark":false,"fav":[],"customAttrs":[],"highlightThemes":{
+            "light":{"background":"#ffe082","text":"#123456"},
+            "dark":{"background":"#443322","text":"auto"}
+        }});
+        validate_settings(&settings, &Map::new()).unwrap();
+        settings["highlightThemes"]["dark"]["text"] = json!("red");
+        assert!(validate_settings(&settings, &Map::new())
+            .unwrap_err()
+            .contains("高亮配置无效"));
+    }
 }

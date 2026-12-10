@@ -42,3 +42,8 @@
 .side-focus-mode .primary-pane, .side-focus-mode .pane-divider { display: none; }
 .side-focus-mode .secondary-pane { flex: 1; padding: 8px 28px 50px; }
 .native.side-focus-mode .side-toolbar { padding-left: 80px; }
+
+.inspector-outline { display: flex; flex-direction: column; gap: 2px; }
+.outline-entry { display: block; width: 100%; padding: 5px 6px 5px calc(6px + var(--outline-level) * 10px); color: var(--muted); font-size: 12px; line-height: 1.7; text-align: left; overflow-wrap: anywhere; border-radius: 4px; }
+.outline-entry:hover, .outline-entry:focus-visible { color: var(--accent); background: var(--accent-bg); }
+.doc :is(h1,h2,h3,h4,h5,h6)[data-md-block-from] { scroll-margin-top: 18px; }

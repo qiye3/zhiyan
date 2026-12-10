@@ -1,3 +1,4 @@
+import { documentOutline } from '../workspace/outline.js';
 import { createAiWorkspace } from '../ai/panel.js';
 import { captureContext } from '../ai/context.js';
 import { createTreeScrollMemory } from '../workspace/tree-scroll.js';
@@ -41,7 +42,7 @@ import { openFlowchartDialog } from '../editor/flowchart-dialog.js';
 import { personalMathSnippets } from '../editor/formula-presets.js';
 import { latexSuiteSnippets } from '../editor/latex-suite-snippets.js';
 import { validateFormulaSnippets } from '../editor/formula-snippets.js';
-import { DEFAULT_THEME_COLOR, DEFAULT_HIGHLIGHT_COLOR, themePresets, isThemeColor, applyThemeColors, applyHighlightColor, highlightPalette } from '../theme.js';
+import { DEFAULT_THEME_COLOR, DEFAULT_HIGHLIGHT_COLOR, themePresets, isThemeColor, applyThemeColors, applyHighlightColor, highlightPalette, restoreHighlightThemes } from '../theme.js';
 export async function mountWorkspace(store, loaded){
 const initial=structuredClone(seed);
 if(store.native){for(const n of Object.values(initial)){n.body='';n.status='待研究';n.tags=[];n.relations=[];n.props={};n.history=[];} }
@@ -72,6 +73,7 @@ let sidePane = null;
 let ai = null;
 let pendingAiContext = null;
 let activePane = 'main';
+let inspectorTimer = null;
 let locatedTreePage = null;
 let sideFocusMode = persisted.session?.focusPane === 'side';
 let dictionaryQuery = '';
@@ -160,6 +162,8 @@ let appliedTheme = null;
 let themeColor = persisted.themeColor || DEFAULT_THEME_COLOR;
 let highlightColor = persisted.highlightColor || DEFAULT_HIGHLIGHT_COLOR;
 let highlightTextColor = persisted.highlightTextColor || 'auto';
+let highlightThemes = restoreHighlightThemes(persisted);
+let highlightSettingsMode = dark ? 'dark' : 'light';
 function state() {
   return {
     ...persisted,
@@ -175,6 +179,7 @@ function state() {
     themeColor,
     highlightColor,
     highlightTextColor,
+    highlightThemes,
     archivedModules: [...archivedModules],
     libraryShowTerms,
     shortcuts: [...shortcuts],
@@ -271,6 +276,8 @@ async function restoreWorkspace(data, databaseToken = null) {
     await applyUiZoom(uiZoom, store);
     themeColor = data.themeColor || DEFAULT_THEME_COLOR;
     highlightColor = data.highlightColor || DEFAULT_HIGHLIGHT_COLOR;
+    highlightThemes = restoreHighlightThemes(data);
+    highlightSettingsMode = dark ? 'dark' : 'light';
     highlightTextColor = data.highlightTextColor || 'auto';
     archivedModules = new Set(data.archivedModules || []);
     libraryShowTerms = data.libraryShowTerms !== false;
@@ -333,6 +340,9 @@ function snapshot(node, reason) {
   });
 }
 function setTheme() {
+  const highlight = highlightThemes[dark ? 'dark' : 'light'];
+  highlightColor = highlight.background;
+  highlightTextColor = highlight.text;
   document.documentElement.classList.toggle('dark', dark);
   applyThemeColors(themeColor, dark);
   applyHighlightColor(highlightColor, highlightTextColor);
@@ -2148,9 +2158,16 @@ function changeThemeColor(color) {
 }
 
 function highlightSettings() {
-  const textColor = highlightPalette(highlightColor, highlightTextColor)['--highlight-ink'];
+  const selected = highlightThemes[highlightSettingsMode];
+  const highlightColor = selected.background;
+  const highlightTextColor = selected.text;
+  const palette = highlightPalette(highlightColor, highlightTextColor);
+  const textColor = palette['--highlight-ink'];
   return `<div class="list-row theme-settings">
     <strong>Markdown 高亮</strong>
+    <div class="seg" role="group" aria-label="高亮主题">
+      ${['light', 'dark'].map(mode => `<button data-action="highlightTheme:${mode}" aria-pressed="${highlightSettingsMode === mode}" class="${highlightSettingsMode === mode ? 'active' : ''}">${mode === 'light' ? '浅色主题' : '深色主题'}</button>`).join('')}
+    </div>
     <div class="theme-controls">
       <label for="highlightColorPicker">背景</label>
       <input type="color" id="highlightColorPicker" value="${E(highlightColor)}" aria-label="选择高亮颜色">
@@ -2162,7 +2179,7 @@ function highlightSettings() {
       <input type="color" id="highlightTextColorPicker" value="${E(textColor)}" aria-label="选择高亮文字颜色">
       <input class="input theme-hex" id="highlightTextColorHex" value="${E(textColor)}" maxlength="7" spellcheck="false" aria-label="高亮文字色值">
       ${btn('应用', 'applyHighlightTextColor')}${btn('自动', 'autoHighlightTextColor', '', 'plain', `aria-pressed="${highlightTextColor === 'auto'}"`)}
-      <mark class="md-highlight">高亮预览</mark>
+      <mark id="highlightPreview" class="md-highlight" style="--highlight-bg:${E(highlightColor)};--highlight-ink:${E(textColor)}">高亮预览</mark>
     </div>
   </div>`;
 }
@@ -2172,8 +2189,8 @@ function changeHighlightColor(color) {
     toast('请输入 # 开头的六位 HEX 色值，例如 #ffe082');
     return;
   }
-  highlightColor = color.toLowerCase();
-  applyHighlightColor(highlightColor, highlightTextColor);
+  highlightThemes[highlightSettingsMode].background = color.toLowerCase();
+  setTheme();
   persist([]);
   if (current === 'settings') {
     renderPage();
@@ -2185,8 +2202,8 @@ function changeHighlightTextColor(color) {
     toast('请输入 # 开头的六位 HEX 色值，例如 #1e293b');
     return;
   }
-  highlightTextColor = color === 'auto' ? 'auto' : color.toLowerCase();
-  applyHighlightColor(highlightColor, highlightTextColor);
+  highlightThemes[highlightSettingsMode].text = color === 'auto' ? 'auto' : color.toLowerCase();
+  setTheme();
   persist([]);
   if (current === 'settings') {
     renderPage();
@@ -2334,6 +2351,7 @@ function renderPage() {
       openFlowchart: editFlowchartDialog,
       onChange(markdown) {
         edit.draft = markdown;
+        scheduleInspector();
         autosave.schedule();
         renderStatus();
       },
@@ -2384,20 +2402,57 @@ function renderPage() {
     }
   }
 }
+function scheduleInspector() {
+  if (!inspectorOpen) {
+    return;
+  }
+  clearTimeout(inspectorTimer);
+  inspectorTimer = setTimeout(renderInspector, 200);
+}
+
+function jumpOutline(pane, position) {
+  const context = readingContext(pane);
+  if (context.editing) {
+    const editor = pane === 'side' ? sidePane : markdownEditor;
+    editor.revealPosition(position);
+    return;
+  }
+  const selector = `.doc :is(h1,h2,h3,h4,h5,h6)[data-md-block-from="${position}"]`;
+  let heading = context.page.querySelector(selector);
+  if (!heading && pane === 'main') {
+    sub = 'overview';
+    renderPage();
+    renderReadingOutline();
+    heading = context.page.querySelector(selector);
+  }
+  if (heading) {
+    heading.scrollIntoView({ block: 'start', inline: 'nearest' });
+    heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: true });
+  }
+}
+
 function renderInspector() {
   $('inspector').classList.toggle('hide', !inspectorOpen);
   if (!inspectorOpen) {
     $('inspector').replaceChildren();
     return;
   }
-  const node = get(current);
+  const pane = activePane === 'side' && sidePane.id ? 'side' : 'main';
+  const context = readingContext(pane);
+  const node = context.node;
+  let body = node?.body;
+  if (context.editing) {
+    body = pane === 'side' ? sidePane.body : edit.draft;
+  }
   const header = '<div class="inspect-head"><strong>知识检查器</strong><span class="spacer"></span></div>';
   if (!node) {
     $('inspector').innerHTML = header + '<div class="inspect-body"><small>选择知识页面后查看属性。</small></div>';
     return;
   }
-  const outline = node.body.split('\n').filter(line => /^#+ /.test(line))
-    .map(line => '<div class="prop-row">' + E(line.replace(/^#+ /, '')) + '</div>').join('');
+  const headings = documentOutline(body);
+  const minimumLevel = Math.min(...headings.map(heading => heading.level));
+  const outline = headings.map(heading => `<button class="outline-entry" data-action="outlineHeading:${pane}:${heading.from}" style="--outline-level:${heading.level - minimumLevel}" title="跳转到 ${E(heading.title)}">${E(heading.title)}</button>`).join('');
   const links = related(node).map(page => `<div style="margin:7px 0">
     <button class="link-btn" data-action="go:${E(page.id)}">${I('link')} ${E(page.title)}</button></div>`).join('');
   const historyTotal = (node.historyTotal || 0) + node.history.length;
@@ -2405,12 +2460,12 @@ function renderInspector() {
     <div><h3>页面属性</h3>
       <div class="prop-row"><span class="muted">类型</span><span>${E(typeTitle(node))}</span></div>
       <div class="prop-row"><span class="muted">状态</span><span>${E(node.status)}</span></div>
-      <div class="prop-row"><span class="muted">正文</span><span>${node.body.length} 字符</span></div>
+      <div class="prop-row"><span class="muted">正文</span><span>${body.length} 字符</span></div>
       <div class="prop-row"><span class="muted">历史</span><span>${historyTotal} 个检查点</span></div>
       <div class="prop-row"><span class="muted">标识</span><span class="mono truncate" title="${E(node.id)}">${E(node.id)}</span></div>
-      <div style="margin-top:10px">${btn('修改研究状态','pageMeta','edit','btn')}</div>
+      <div style="margin-top:10px">${btn('修改研究状态','pageMeta:'+node.id,'edit','btn')}</div>
     </div>
-    <div><h3>正文大纲</h3>${outline || '<small>暂无标题</small>'}</div>
+    <div><h3>正文大纲</h3><nav class="inspector-outline" aria-label="正文大纲">${outline || '<small>暂无标题</small>'}</nav></div>
     <div><h3>双向链接</h3>${links || '<small>暂无关联</small>'}</div>
   </div>`;
 }
@@ -2621,8 +2676,8 @@ async function saveDirectory() {
   }
 }
 
-function metaOpen() {
-  const node = get(current);
+function metaOpen(id = current) {
+  const node = get(id);
   if (!node) {
     return;
   }
@@ -2632,7 +2687,7 @@ function metaOpen() {
   }
   modal('页面信息', `<div class="form-field"><label class="form-label">标题</label><input class="input" id="metaTitle" value="${E(node.title)}"></div>
     <div class="form-field"><label class="form-label">研究状态</label><select id="metaStatus">${statuses.map(status => `<option ${node.status === status ? 'selected' : ''}>${status}</option>`).join('')}</select></div>
-    <div class="form-field"><label class="form-label">标签（以逗号分隔）</label><input class="input" id="metaTags" value="${E(node.tags.join(', '))}"></div>`, btn('取消','closeModal') + btn('保存','saveMeta','save','btn primary'));
+    <div class="form-field"><label class="form-label">标签（以逗号分隔）</label><input class="input" id="metaTags" value="${E(node.tags.join(', '))}"></div>`, btn('取消','closeModal') + btn('保存','saveMeta:'+node.id,'save','btn primary'));
 }
 function addRelation() {
   modalType = 'relation';
@@ -3132,6 +3187,7 @@ case 'openSide':
   break;
 case 'side':
   await sidePane.action(arg);
+  renderInspector();
   if (!sidePane.id && sideFocusMode) {
     focusMode = false;
     sideFocusMode = false;
@@ -3240,7 +3296,21 @@ case 'toggleInspector':inspectorOpen=!inspectorOpen;renderInspector();syncPanelC
 case 'applyHighlightTextColor':changeHighlightTextColor($('highlightTextColorHex').value.trim());break;
 case 'autoHighlightTextColor':changeHighlightTextColor('auto');break;
 case 'uiZoom':await changeUiZoom(arg);break;
-case 'themeToggle':dark=!dark;persist([]);setTheme();renderTop();if(current==='settings')renderPage();break;
+case 'themeToggle':
+  dark = !dark;
+  highlightSettingsMode = dark ? 'dark' : 'light';
+  setTheme();
+  persist([]);
+  renderTop();
+  if (current === 'settings') {
+    renderPage();
+  }
+  break;
+case 'highlightTheme':
+  highlightSettingsMode = arg;
+  setTheme();
+  renderPage();
+  break;
 case 'themeColor':
   changeThemeColor(arg);
   break;
@@ -3307,8 +3377,24 @@ case 'search':searchOpen();break;
 case 'fav':if(n){fav.has(n.id)?fav.delete(n.id):fav.add(n.id);persist([]);renderPage()}break;
 case 'new':closeModal();openNew();break;
 case 'confirmNew':{let title=$('newTitle').value.trim();if(!title){toast('请输入页面标题');break}let id=uid(),type=$('newType').value,parent=$('newParent').value;archivedModules.delete(getModule(parent));nodes[id]={id,title,type,parent,body:'',status:'待研究',tags:[],props:{},relations:[],history:[],...(type==='industry'?{level:3,custom:true}:{})};persist([id]);closeModal();go(id);toast('已创建知识页面');break}
-case 'pageMeta':closeModal();metaOpen();break;
-case 'saveMeta':{let title=$('metaTitle').value.trim();if(!title){toast('标题不能为空');break}snapshot(n,'修改页面信息');n.title=title;n.status=$('metaStatus').value;n.tags=$('metaTags').value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);persist([n.id]);closeModal();render();toast('页面信息已保存');break}
+case 'pageMeta':closeModal();metaOpen(arg || current);break;
+case 'saveMeta': {
+  const target = get(arg || current);
+  const title = $('metaTitle').value.trim();
+  if (!title) {
+    toast('标题不能为空');
+    break;
+  }
+  snapshot(target, '修改页面信息');
+  target.title = title;
+  target.status = $('metaStatus').value;
+  target.tags = $('metaTags').value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean);
+  await persist([target.id]);
+  closeModal();
+  render();
+  toast('页面信息已保存');
+  break;
+}
 case 'pageMenu':pageMenu();break;
 case 'treeMenu':
   modal('目录操作', `<div class="panel">
@@ -3420,6 +3506,11 @@ case 'toggleFocus': {
   scheduleSessionSave();
   renderStatus();
   markdownEditor?.focus();
+  break;
+}
+case 'outlineHeading': {
+  const [pane, position] = arg.split(':');
+  jumpOutline(pane, Number(position));
   break;
 }
 case 'readingHeading':
@@ -3625,6 +3716,17 @@ case 'commitImport':
   break;
 case 'closeModal':closeModal();break;
 }}
+function previewHighlight(background, text) {
+  const palette = highlightPalette(background, text);
+  const preview = $('highlightPreview');
+  for (const [property, value] of Object.entries(palette)) {
+    preview.style.setProperty(property, value);
+  }
+  if (highlightSettingsMode === (dark ? 'dark' : 'light')) {
+    applyHighlightColor(background, text);
+  }
+}
+
 function handleThemeControl(event) {
   if (pendingConfirmation || restoring) {
     return;
@@ -3642,14 +3744,14 @@ function handleThemeControl(event) {
     changeThemeColor(field.value.trim());
   } else if (field.id === 'highlightColorPicker') {
     if (event.type === 'input') {
-      applyHighlightColor(field.value, highlightTextColor);
+      previewHighlight(field.value, highlightThemes[highlightSettingsMode].text);
       $('highlightColorHex').value = field.value;
     } else if (event.type === 'change') {
       changeHighlightColor(field.value);
     }
   } else if (field.id === 'highlightTextColorPicker') {
     if (event.type === 'input') {
-      applyHighlightColor(highlightColor, field.value);
+      previewHighlight(highlightThemes[highlightSettingsMode].background, field.value);
       $('highlightTextColorHex').value = field.value;
     } else if (event.type === 'change') {
       changeHighlightTextColor(field.value);
@@ -3675,10 +3777,14 @@ function closePaneAction() {
 }
 
 function trackActivePane(event) {
+  const previous = activePane;
   if (event.target.closest('#sidePane')) {
     activePane = 'side';
   } else if (event.target.closest('.primary-pane, #tabs')) {
     activePane = 'main';
+  }
+  if (previous !== activePane) {
+    renderInspector();
   }
 }
 document.addEventListener('focusin', trackActivePane);
@@ -4080,6 +4186,7 @@ sidePane = createSidePane({ pane: $('sidePane'), divider: $('paneDivider'), work
     return true;
   },
   onChange() {
+    scheduleInspector();
     autosave.schedule();
     renderStatus();
   },

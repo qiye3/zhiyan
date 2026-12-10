@@ -1,4 +1,4 @@
-import { DEFAULT_HIGHLIGHT_COLOR, highlightPalette } from '../src/theme.js';
+import { DEFAULT_HIGHLIGHT_COLOR, highlightPalette, restoreHighlightThemes } from '../src/theme.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_THEME_COLOR, isThemeColor, themePalette } from '../src/theme.js';
@@ -80,4 +80,20 @@ test('custom highlight text colors override automatic contrast and validate on i
     workspace.highlightTextColor = color;
     assert.throws(() => validateSnapshot(workspace), /高亮文字颜色无效/);
   }
+});
+
+
+test('深浅色高亮独立保存，旧配置迁移后互不影响', () => {
+  const palettes = restoreHighlightThemes({ highlightColor: '#aabbcc', highlightTextColor: '#123456' });
+  assert.deepEqual(palettes.light, palettes.dark);
+  palettes.dark.background = '#334455';
+  assert.equal(palettes.light.background, '#aabbcc');
+  const workspace = {
+    format: 'zhiyan-prototype-v1', nodes: structuredClone(initial),
+    fav: [], customAttrs: [], dark: false, highlightThemes: palettes,
+  };
+  validateSnapshot(workspace);
+  assert.deepEqual(restoreHighlightThemes(workspace), palettes);
+  workspace.highlightThemes.dark.text = 'red';
+  assert.throws(() => validateSnapshot(workspace), /深浅色高亮配置无效/);
 });

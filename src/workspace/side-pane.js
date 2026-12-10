@@ -275,6 +275,7 @@ export function createSidePane(elements, options) {
     close,
     action,
     getSelection: () => editor?.getSelection(),
+    revealPosition: position => editor?.revealPosition(position),
     replaceRange: (from, to, text) => editor?.replaceRange(from, to, text),
     get body() {
       return location?.editing ? draft : options.getNode(location?.id)?.body;
