@@ -3,6 +3,7 @@ const PHASES = {
   processing: '等待回复',
   thinking: '思考中',
   searching: '搜索中',
+  compacting: '整理上下文',
   generating: '正在生成',
 };
 

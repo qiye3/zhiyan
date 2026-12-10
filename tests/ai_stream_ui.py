@@ -50,6 +50,8 @@ def main():
         page.keyboard.press('Meta+Enter')
         page.wait_for_function("document.querySelector('.ai-streaming')?.textContent.length > 0")
         partial = page.locator('.ai-streaming').inner_text()
+        assert page.evaluate('aiTest.requests[1].conversationId === aiTest.conversations[0].id')
+        assert page.evaluate('aiTest.requests[1].parentMessageId === aiTest.conversations[0].messages[1].id')
         page.locator('[data-ai="stop"]').click()
         page.get_by_text('已停止生成', exact=True).wait_for()
         assert page.evaluate('aiTest.conversations[0].messages.at(-1).content').startswith(partial)

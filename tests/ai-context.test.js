@@ -56,3 +56,14 @@ test('明确要求总结全文时按需扩大当前页范围，并标明资料�
   assert.match(request.messages.at(-1).content, /后续研究/);
   assert.equal(request.sources[0].scope, '全文');
 });
+
+
+test('Codex 可重建完整本地历史，API 保留原有上下文窗口', () => {
+  const messages = Array.from({ length: 24 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: `消息 ${index}` }));
+  const conversation = { context: null, noteIds: [], messages, library: false, web: false };
+  const codex = buildRequest(conversation, [], '继续', null);
+  const api = buildRequest(conversation, [], '继续');
+  assert.equal(codex.messages.length, 26);
+  assert.equal(api.messages.length, 18);
+  assert.equal(codex.messages[1].content, '消息 0');
+});

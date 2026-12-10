@@ -35,4 +35,4 @@
 
 ## 本机安装结果
 
-已从最终 DMG 更新 `/Users/qiye/Applications/知研.app` 为 0.2.0，原生标识保持不变。此前应用副本保留在 `release/rollback/20261128_045823/`；正式知识库一致备份位于 `~/Library/Application Support/local.zhiyan.knowledge/upgrade-backups/`。未关闭当前运行的正式版窗口，保存后重开启用更新。
+已从最终 DMG 更新 `/Users/your-name/Applications/知研.app` 为 0.2.0，原生标识保持不变。此前应用副本保留在 `release/rollback/20261128_045823/`；正式知识库一致备份位于 `~/Library/Application Support/local.zhiyan.knowledge/upgrade-backups/`。未关闭当前运行的正式版窗口，保存后重开启用更新。

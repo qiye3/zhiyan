@@ -92,7 +92,7 @@ export function retrievePages(pages, query, excluded = [], limit = 6) {
   return ranked.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title, 'zh')).slice(0, limit);
 }
 
-export function buildRequest(conversation, pages, prompt) {
+export function buildRequest(conversation, pages, prompt, historyLimit = 16) {
   const byId = new Map(pages.map(page => [page.id, page]));
   const sources = [];
   const fragments = [];
@@ -138,7 +138,10 @@ export function buildRequest(conversation, pages, prompt) {
       fragments.push(`检索片段 [[${page.id}|${page.title}]]\n${page.text}`);
     }
   }
-  const history = conversation.messages.filter(message => ['user', 'assistant'].includes(message.role) && message.content.trim() && message.status !== 'error').slice(-16);
+  let history = conversation.messages.filter(message => ['user', 'assistant'].includes(message.role) && message.content.trim() && message.status !== 'error');
+  if (historyLimit !== null) {
+    history = history.slice(-historyLimit);
+  }
   const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...history.map(message => ({ role: message.role, content: messageWithQuote(message) }))];
   messages.push({ role: 'user', content: `联网搜索：${conversation.web ? '已启用，可按需要检索并附上可点击 URL' : '未启用'}\n\n<reference_material>\n${fragments.join('\n\n---\n\n')}\n</reference_material>\n\n我的问题：\n${prompt}` });
   return { messages, sources, quote };

@@ -1,4 +1,5 @@
 mod codex;
+pub use codex::Sessions as CodexSessions;
 mod history;
 mod keychain;
 mod models;
@@ -10,6 +11,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State};
 
@@ -21,14 +23,14 @@ pub struct Jobs(Mutex<HashMap<String, Job>>);
 
 struct Job {
     process: Option<Process>,
-    cancelled: bool,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl Jobs {
     pub fn stop_all(&self) {
         if let Ok(mut jobs) = self.0.lock() {
             for job in jobs.values_mut() {
-                job.cancelled = true;
+                job.cancelled.store(true, Ordering::SeqCst);
                 if let Some(process) = &job.process {
                     if let Ok(mut child) = process.lock() {
                         let _ = child.kill();
@@ -44,7 +46,9 @@ fn error(error: impl std::fmt::Display) -> String {
 }
 
 #[tauri::command]
-pub fn ai_load(store: State<'_, crate::Store>) -> AiResult<Value> {
+pub fn ai_load(store: State<'_, crate::Store>, sessions: State<'_, CodexSessions>) -> AiResult<Value> {
+    // 整库恢复后重新加载会话，避免复用恢复前同编号的旧上下文。
+    sessions.clear();
     let database = store.0.lock().map_err(error)?;
     let database = database.as_ref().map_err(Clone::clone)?;
     let config: Option<String> = database
@@ -143,6 +147,9 @@ fn validate_profile(profile: &str) -> AiResult<()> {
 #[serde(rename_all = "camelCase")]
 pub struct GenerateRequest {
     request_id: String,
+    conversation_id: Option<String>,
+    parent_message_id: Option<String>,
+    response_id: Option<String>,
     profile: String,
     model: Option<String>,
     effort: Option<String>,
@@ -154,7 +161,7 @@ pub struct GenerateRequest {
 pub fn ai_cancel(jobs: State<'_, Jobs>, request_id: String) -> AiResult<()> {
     let mut jobs = jobs.0.lock().map_err(error)?;
     if let Some(job) = jobs.get_mut(&request_id) {
-        job.cancelled = true;
+        job.cancelled.store(true, Ordering::SeqCst);
         if let Some(process) = &job.process {
             process.lock().map_err(error)?.kill().map_err(error)?;
         }
@@ -164,6 +171,7 @@ pub fn ai_cancel(jobs: State<'_, Jobs>, request_id: String) -> AiResult<()> {
 
 #[tauri::command]
 pub async fn ai_generate(app: tauri::AppHandle, request: GenerateRequest) -> AiResult<Value> {
+    let cancelled = Arc::new(AtomicBool::new(false));
     {
         let jobs = app.state::<Jobs>();
         let mut jobs = jobs.0.lock().map_err(error)?;
@@ -174,15 +182,16 @@ pub async fn ai_generate(app: tauri::AppHandle, request: GenerateRequest) -> AiR
             request.request_id.clone(),
             Job {
                 process: None,
-                cancelled: false,
+                cancelled: cancelled.clone(),
             },
         );
     }
     let request_id = request.request_id.clone();
     let worker_app = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || generate(&worker_app, request))
-        .await
-        .map_err(error);
+    let result =
+        tauri::async_runtime::spawn_blocking(move || generate(&worker_app, request, &cancelled))
+            .await
+            .map_err(error);
     app.state::<Jobs>()
         .0
         .lock()
@@ -217,22 +226,33 @@ pub async fn ai_list_models(app: tauri::AppHandle, profile: String) -> AiResult<
     .map_err(error)?
 }
 
-fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value> {
+fn generate(
+    app: &tauri::AppHandle,
+    request: GenerateRequest,
+    cancelled: &AtomicBool,
+) -> AiResult<Value> {
     validate_profile(&request.profile)?;
     let config = load_config(app)?;
     let profile = &config["profiles"][&request.profile];
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(error)?
-        .join("ai-workspace");
-    let is_codex = request.profile == "codex";
-    let (mut child, input) = if is_codex {
-        (codex::spawn(profile, &directory, request.web)?, None)
-    } else {
-        let (child, input) = api_process(profile, &request)?;
-        (child, Some(input))
-    };
+    if request.profile == "codex" {
+        let directory = app
+            .path()
+            .app_data_dir()
+            .map_err(error)?
+            .join("ai-workspace");
+        let answer = app.state::<CodexSessions>().generate(
+            profile,
+            &directory,
+            &request,
+            cancelled,
+            |mut update| {
+                update["requestId"] = json!(request.request_id);
+                app.emit("ai-stream", update).map_err(error)
+            },
+        )?;
+        return completed_answer(answer);
+    }
+    let (mut child, input) = api_process(profile, &request)?;
     let mut stdin = child.stdin.take().ok_or("无法连接 AI 输入")?;
     let stdout = child.stdout.take().ok_or("无法读取 AI 回答")?;
     let stderr = child.stderr.take().ok_or("无法读取 AI 状态")?;
@@ -242,7 +262,7 @@ fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value>
         let mut jobs = jobs.0.lock().map_err(error)?;
         let job = jobs.get_mut(&request.request_id).ok_or("AI 请求已结束")?;
         job.process = Some(process.clone());
-        if job.cancelled {
+        if job.cancelled.load(Ordering::SeqCst) {
             let mut child = process.lock().map_err(error)?;
             let _ = child.kill();
             let _ = child.wait();
@@ -267,35 +287,32 @@ fn generate(app: &tauri::AppHandle, request: GenerateRequest) -> AiResult<Value>
         update["requestId"] = json!(request.request_id);
         app.emit("ai-stream", update).map_err(error)
     };
-    let stream_result = if let Some(input) = input {
-        // curl 请求体和密钥只经过 stdin；不进入命令参数、临时文件或日志。
-        let written = stdin.write_all(input.as_bytes()).map_err(error);
-        drop(stdin);
-        written.and_then(|_| read_answer(stdout, &request.profile, emit_update))
-    } else {
-        let model = request
-            .model
-            .as_deref()
-            .or_else(|| profile["model"].as_str())
-            .unwrap_or("");
-        codex::read_answer(stdin, stdout, &request, model, &directory, emit_update)
-    };
-    // app-server 在回合完成后仍监听 stdin；结束当前临时进程，释放连接。
-    if is_codex || stream_result.is_err() {
+    // 请求体和密钥只经过 stdin，不进入命令参数、临时文件或日志。
+    let written = stdin.write_all(input.as_bytes()).map_err(error);
+    drop(stdin);
+    let stream_result = written.and_then(|_| read_answer(stdout, &request.profile, emit_update));
+    if stream_result.is_err() {
         let _ = process.lock().map_err(error)?.kill();
     }
     let status = process.lock().map_err(error)?.wait().map_err(error);
     let stderr = errors.join().unwrap_or_default();
     let answer = stream_result?;
-    if let Some(error) = answer.error {
-        return Err(error);
+    if let Some(error) = &answer.error {
+        return Err(error.clone());
     }
-    if !status?.success() && !is_codex {
+    if !status?.success() {
         return Err(if stderr.trim().is_empty() {
             "生成已停止".into()
         } else {
             stderr.trim().to_owned()
         });
+    }
+    completed_answer(answer)
+}
+
+fn completed_answer(answer: protocol::Answer) -> AiResult<Value> {
+    if let Some(error) = answer.error {
+        return Err(error);
     }
     if !answer.finished || answer.text.trim().is_empty() {
         return Err("AI 服务未返回完整回答，请检查模型与接口地址".into());

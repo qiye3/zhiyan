@@ -35,6 +35,7 @@ fn enable_exit_guard(permission: State<'_, ExitPermission>) {
 fn confirm_exit(app: tauri::AppHandle, permission: State<'_, ExitPermission>) {
     permission.confirmed.store(true, Ordering::SeqCst);
     app.state::<ai::Jobs>().stop_all();
+    app.state::<ai::CodexSessions>().clear();
     app.exit(0);
 }
 
@@ -307,6 +308,7 @@ pub fn run() {
                 eprintln!("无法启动知研程序接口：{error}");
             }
             app.manage(ai::Jobs::default());
+            app.manage(ai::CodexSessions::default());
             app.manage(BackupPreview(Mutex::new(None)));
             app.manage(ExitPermission {
                 guard_ready: AtomicBool::new(false),

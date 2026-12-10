@@ -2,24 +2,26 @@
 
 应用打开时，可通过 MCP 或命令行读取页面、导入 Markdown、管理页面图标和中栏顺序，无需逐页操作界面。导入复用应用内保存队列，更新后的页面和目录会同步显示。正文、页面 ID、公司归属、属性和手动关系分别维护，导入正文不会修改公司基础资料。
 
+示例中的 `/Users/your-name` 请替换为实际用户目录。
+
 ## 连接
 
 需要 Node.js 22 或以上。正式安装后的服务脚本位于：
 
-`/Users/qiye/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs`
+`/Users/your-name/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs`
 
 Codex 可使用以下配置；应用更新后这个路径不变：
 
 ```toml
 [mcp_servers.zhiyan]
 command = "node"
-args = ["/Users/qiye/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs"]
+args = ["/Users/your-name/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs"]
 ```
 
 也可通过官方 CLI 注册：
 
 ```bash
-codex mcp add zhiyan -- node /Users/qiye/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs
+codex mcp add zhiyan -- node /Users/your-name/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs
 ```
 
 其他 MCP 客户端的配置：
@@ -29,7 +31,7 @@ codex mcp add zhiyan -- node /Users/qiye/Applications/知研.app/Contents/Resour
   "mcpServers": {
     "zhiyan": {
       "command": "node",
-      "args": ["/Users/qiye/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs"]
+      "args": ["/Users/your-name/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs"]
     }
   }
 }
@@ -61,7 +63,7 @@ codex mcp add zhiyan -- node /Users/qiye/Applications/知研.app/Contents/Resour
   "page_id": "c002371",
   "mode": "replace",
   "expected_version": 2,
-  "file_path": "/Users/qiye/Downloads/naura_company_research_v1.md",
+  "file_path": "/absolute/path/to/company_research.md",
   "dry_run": true
 }
 ```
@@ -157,7 +159,7 @@ codex mcp add zhiyan -- node /Users/qiye/Applications/知研.app/Contents/Resour
 不经过 MCP 客户端也可调用同一服务。将工具参数写到 JSON 文件，再执行：
 
 ```bash
-node /Users/qiye/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs \
+node /Users/your-name/Applications/知研.app/Contents/Resources/mcp/mcp-server.mjs \
   --call import_markdown_batch --arguments-file /absolute/path/import-manifest.json
 ```
 

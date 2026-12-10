@@ -6,7 +6,7 @@
 
 测试跨 2026-11-27 至 2026-11-28，在 Mac17,3、arm64、macOS 26.4（25E246）上执行。Apple 命令行工具位于 `/Library/Developer/CommandLineTools`；Node 24.18.0、npm 11.16.0、Rust/Cargo 1.98.1。
 
-交互验收使用独立应用标识 `local.zhiyan.knowledge.acceptance` 和虚构研究数据。正式版安装到 `/Users/qiye/Applications/知研.app`，首次启动仅初始化空白研究框架。测试库及其故障注入未用于正式库。
+交互验收使用独立应用标识 `local.zhiyan.knowledge.acceptance` 和虚构研究数据。正式版安装到 `/Users/your-name/Applications/知研.app`，首次启动仅初始化空白研究框架。测试库及其故障注入未用于正式库。
 
 ## 实现
 
@@ -47,7 +47,7 @@ macOS 预定义 Quit 使用系统 `terminate:`；本次替换为普通菜单项�
 
 | 交付物 | 路径 |
 |---|---|
-| 已安装应用 | `/Users/qiye/Applications/知研.app` |
+| 已安装应用 | `/Users/your-name/Applications/知研.app` |
 | 可复制应用 | `release/知研.app` |
 | 安装包 | `release/知研_0.1.1_aarch64.dmg` |
 | 完整源码 | `release/zhiyan_knowledge_code_v2.zip` |

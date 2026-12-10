@@ -396,8 +396,11 @@ export async function createAiWorkspace(host) {
       toast('请在桌面应用中使用 AI 连接');
       return;
     }
-    const request = buildRequest(conversation, host.pages(), prompt.trim());
     const selection = conversationModel(conversation, config);
+    const historyLimit = selection.provider === 'codex' ? null : 16;
+    const request = buildRequest(conversation, host.pages(), prompt.trim(), historyLimit);
+    const previous = conversation.messages.at(-1);
+    const parentMessageId = previous?.role === 'assistant' && previous.status === 'complete' ? previous.id : null;
     const target = conversation;
     if (!target.messages.length && !target.customTitle) {
       target.title = prompt.trim().replace(/\s+/g, ' ').slice(0, 36);
@@ -422,7 +425,17 @@ export async function createAiWorkspace(host) {
         return;
       }
       job.started = true;
-      const result = await store.aiGenerate({ requestId: job.id, profile: job.profile, model: job.model, effort: job.effort === 'default' ? null : job.effort, messages: request.messages, web: job.web });
+      const result = await store.aiGenerate({
+        requestId: job.id,
+        conversationId: target.id,
+        parentMessageId,
+        responseId: answer.id,
+        profile: job.profile,
+        model: job.model,
+        effort: job.effort === 'default' ? null : job.effort,
+        messages: request.messages,
+        web: job.web,
+      });
       answer.content = result.text;
       answer.sources.push(...result.sources);
       for (const match of answer.content.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)) {
