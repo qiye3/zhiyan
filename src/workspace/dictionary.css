@@ -1,7 +1,13 @@
 .dictionary-controls { position: sticky; top: 0; z-index: 3; padding: 10px 0 8px; margin-top: -10px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .dictionary-search { display: flex; gap: 10px; margin-bottom: 10px; }
 .dictionary-search .input { flex: 1; min-width: 100px; }
-.dictionary-search select { max-width: 150px; }
+.dictionary-domains { margin-bottom: 8px; }
+.dictionary-domain-row { display: flex; flex-wrap: wrap; gap: 3px; max-height: 100px; overflow-y: auto; padding: 2px 0; }
+.dictionary-domain-row + .dictionary-domain-row { padding-top: 5px; margin-top: 3px; border-top: 1px solid var(--line); }
+.dictionary-domain-row button { padding: 4px 9px; border-radius: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.dictionary-domain-row button:hover { background: var(--hover); }
+.dictionary-domain-row button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
+.dictionary-group-body .dictionary-more { display: flex; align-items: center; height: var(--dictionary-more-height); box-sizing: border-box; margin: 0; }
 .dictionary-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dictionary-toolbar small { color: var(--faint); font-size: 11px; white-space: nowrap; }
 .dictionary-views { display: flex; gap: 3px; }
@@ -17,7 +23,7 @@
 .dictionary-section { margin-top: 22px; }
 .dictionary-section h2 { color: var(--accent); font-size: 17px; margin-bottom: 4px; }
 .dictionary-section h2:focus { outline: none; }
-.dictionary-row { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 12px 5px; border-bottom: 1px solid var(--line); }
+.dictionary-row { height: var(--dictionary-row-height); box-sizing: border-box; display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 12px 5px; border-bottom: 1px solid var(--line); }
 .dictionary-row:hover { background: var(--tree); }
 .dictionary-row-title { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
 .dictionary-row strong { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

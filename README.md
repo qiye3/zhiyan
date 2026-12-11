@@ -107,3 +107,9 @@ npm run tauri -- dev --config tests/tauri.acceptance.conf.json
 | [更新记录](CHANGELOG.md) | 已交付功能与版本变化 |
 
 桌面端使用 Tauri 2、Rust 与 SQLite；编辑器使用 CodeMirror 6，公式由 KaTeX 渲染，代码高亮使用 Shiki。
+
+## 作者与版权
+
+知研由 **Qiye** 创建与维护。Copyright © 2026 Qiye. All rights reserved.
+
+官方源项目：[qiye3/zhiyan](https://github.com/qiye3/zhiyan)。应用、安装包与源码保留原创标识 `ZHIYAN-QIYE-ORIGINAL`，版权说明见 [COPYRIGHT](COPYRIGHT)；第三方组件适用各自许可证。

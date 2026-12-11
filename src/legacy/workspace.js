@@ -1,3 +1,5 @@
+import { createDictionaryModel } from '../workspace/dictionary-model.js';
+import { createDictionaryList } from '../workspace/dictionary-list.js';
 import { findDocumentSection } from '../workspace/sections.js';
 import { parseSectionReference, resolveKnowledgeReference } from '../editor/knowledge-reference.js';
 import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
@@ -10,8 +12,8 @@ import { planTabClose, tabsToClose, normalizeTabLimit, limitOpenTabs, sortPinned
 import { industryCounts, matchingCompanies } from '../workspace/companies.js';
 import { valueChainFor, validateValueChain } from '../workspace/value-chain.js';
 import { researchGroups, researchGroup, groupForIndustry, industriesInGroup, validCompanyFolder, companyFolderPath } from '../workspace/research-groups.js';
-import { isTerm, termAliases, termProperties, searchTerms, restoreTermVisits } from '../workspace/terms.js';
-import { dictionaryLetters, dictionaryGroups } from '../workspace/dictionary-index.js';
+import { isTerm, termAliases, termProperties, restoreTermVisits } from '../workspace/terms.js';
+import { dictionaryLetters, prepareDictionaryEntries } from '../workspace/dictionary-index.js';
 import { dailyDiscovery } from '../workspace/discovery.js';
 import { renderKnowledgePreview } from '../workspace/knowledge-preview.js';
 import { createColorCollections } from '../workspace/collections.js';
@@ -68,6 +70,7 @@ let persisted = { ...loaded };
 delete persisted.nodes;
 let nodes = loaded?.nodes || initial;
 const knowledgeIndex = createKnowledgeIndex(() => nodes);
+const dictionaryModel = createDictionaryModel(() => nodes);
 const references = createReferenceIndex(knowledgeReferences, reference => {
   return resolveKnowledgeReference(reference, target => knowledgeIndex.resolve(target)).page?.id || null;
 }, () => knowledgeIndex.resolutionVersion);
@@ -155,11 +158,18 @@ const importRefresh = createDeferredRefresh(() => {
   $('scroll').scrollTop = scroll;
 });
 let dictionaryScrollFrame = null;
+let cancelDictionaryPreparation = null;
 
 const $ = id => document.getElementById(id);
 const all = () => knowledgeIndex.pages();
 const get = id => nodes[id];
 const children = id => knowledgeIndex.children(id);
+const dictionaryList = createDictionaryList({
+  container: () => $('dictionaryResults'),
+  scroll: $('scroll'),
+  row: dictionaryRow,
+  more: letter => btn('显示更多', 'dictionaryMore:' + letter, '', 'plain dictionary-more'),
+});
 const companies=()=>all().filter(n=>n.type==='company');const allAttrs=()=>[...attrs,...customAttrs];const getModule=id=>{let n=get(id),seen=new Set();while(n&&n.parent&&!seen.has(n.id)){seen.add(n.id);n=get(n.parent)}return n?.id||'home'};const ancestor=(id,parent)=>{let seen=new Set();while(id&&!seen.has(id)){if(id===parent)return true;seen.add(id);id=get(id)?.parent}return false};const stocksIn=id=>id==='all'||id==='companies'?companies():companies().filter(n=>ancestor(n.industry,id));const studied=n=>!!(n.body&&n.body.trim());const statusText=n=>`<span class="pill"><span class="dot ${n.status!=='待研究'?'filled':''}"></span>${E(n.status)}</span>`;const pathFor=id=>{let arr=[],seen=new Set();while(get(id)&&!seen.has(id)){seen.add(id);arr.unshift(get(id));id=get(id).parent}return arr};const name=id=>get(id)?.title||id;const uid=()=> 'local_'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,12));
 let saving=false,saveError='',saveSeq=0;
 let restoring = false;
@@ -231,6 +241,7 @@ function scheduleSessionSave() {
 }
 function invalidateKnowledge(nodeIds) {
   knowledgeIndex.invalidate(nodeIds);
+  dictionaryModel.invalidate(nodeIds);
   references.invalidate(nodeIds);
 }
 function persist(nodeIds) {
@@ -253,6 +264,7 @@ function persist(nodeIds) {
   }).catch(error => {
     references.invalidate();
     knowledgeIndex.invalidate();
+    dictionaryModel.invalidate();
     if (sequence === saveSeq) {
       saving = false;
       saveError = String(error);
@@ -911,7 +923,7 @@ function renderTreeContents(location) {
     return;
   }
   if (location.kind === 'dictionary') {
-    const terms = searchTerms(all(), treeQuery);
+    const terms = dictionaryModel.search(treeQuery);
     $('tree').innerHTML = `<div class="tree-head"><strong>词典</strong><span class="spacer"></span>${ib('plus','newTerm','新建词条')}</div>
       <div class="tree-search">${I('search')}<input class="input" id="treeQuery" value="${E(treeQuery)}" placeholder="查找词条或别名" aria-label="筛选当前目录"></div>
       <div class="tree-list">${terms.slice(0,100).map(node => `<div class="tree-row ${(locatedTreePage || current) === node.id ? 'selected' : ''}" data-node-id="${E(node.id)}"><button class="tree-open" data-action="go:${E(node.id)}">${I(pageIcon(node))}<span>${E(node.title)}</span></button>${collections.dots(node.id)}</div>`).join('')}</div>`;
@@ -1972,7 +1984,7 @@ function dictionaryRow(node, entry = null) {
   </button>`;
 }
 function dictionaryTerms() {
-  const terms = searchTerms(all(), dictionaryQuery, dictionaryDomain);
+  const terms = dictionaryModel.search(dictionaryQuery, dictionaryDomain);
   if (dictionaryView === 'favorites') {
     return terms.filter(node => fav.has(node.id));
   }
@@ -1995,13 +2007,7 @@ function dictionaryResults(terms, groups) {
   if (dictionaryQuery.trim() || dictionaryView === 'recent') {
     return dictionaryRows(terms, 'results');
   }
-  return groups.map(group => {
-    const limit = dictionaryLimits.get(group.letter) || 60;
-    return `<section class="dictionary-section" aria-labelledby="dictionary-group-${group.letter}">
-      <h2 id="dictionary-group-${group.letter}" data-dictionary-letter="${group.letter}" tabindex="-1">${group.letter}</h2>
-      ${group.entries.slice(0,limit).map(entry => dictionaryRow(entry.page,entry)).join('')}
-      ${group.entries.length > limit ? btn('显示更多','dictionaryMore:'+group.letter,'','plain') : ''}</section>`;
-  }).join('');
+  return dictionaryList.markup(groups, dictionaryLimits);
 }
 function dictionaryAlphabet(groups) {
   if (!dictionaryAlphabetVisible()) {
@@ -2013,8 +2019,10 @@ function dictionaryAlphabet(groups) {
 function renderDictionaryResults() {
   const scroll = $('scroll').scrollTop;
   const terms = dictionaryTerms();
-  const groups = dictionaryAlphabetVisible() ? dictionaryGroups(terms) : [];
+  const groups = dictionaryAlphabetVisible() ? dictionaryModel.groups(terms) : [];
+  dictionaryList.disconnect();
   $('dictionaryResults').innerHTML = dictionaryResults(terms, groups);
+  dictionaryList.mount();
   $('dictionaryAlphabet').innerHTML = dictionaryAlphabet(groups);
   $('dictionaryAlphabet').hidden = !dictionaryAlphabetVisible();
   $('dictionaryCount').textContent = terms.length + ' 个词条';
@@ -2033,6 +2041,7 @@ function resetDictionaryResults() {
   renderDictionaryResults();
 }
 function jumpDictionaryLetter(letter) {
+  dictionaryList.ensure(letter);
   const heading = $('dictionary-group-'+letter);
   if (!heading) {
     return;
@@ -2076,17 +2085,40 @@ function scheduleDictionaryLetterUpdate() {
     updateDictionaryLetter();
   });
 }
+function dictionaryDomainControls() {
+  const domains = dictionaryModel.domains();
+  const rows = [];
+  const selectedPath = dictionaryDomain ? dictionaryDomain.split(' / ') : [];
+  let parent = '';
+  for (let depth = 0; depth <= selectedPath.length; depth += 1) {
+    const choices = domains.choices(parent);
+    if (!choices.length) {
+      break;
+    }
+    const allLabel = parent ? '全部分支' : '全部领域';
+    const allButton = `<button data-action="dictionaryDomain:${E(parent)}" aria-pressed="${dictionaryDomain === parent}">${allLabel}</button>`;
+    const buttons = choices.map(choice => {
+      const selected = dictionaryDomain === choice.value || dictionaryDomain.startsWith(choice.value + ' / ');
+      return `<button data-action="dictionaryDomain:${E(choice.value)}" aria-pressed="${selected}">${E(choice.label)}</button>`;
+    }).join('');
+    rows.push(`<div class="dictionary-domain-row" role="group" aria-label="${E(parent || '全部领域')}">${allButton}${buttons}</div>`);
+    parent = selectedPath.slice(0, depth + 1).join(' / ');
+  }
+  return rows.join('');
+}
+
 function renderDictionary() {
-  const domains = [...new Set(all().filter(isTerm).map(node => node.props.term_domain).filter(Boolean))].sort();
-  if (!domains.includes(dictionaryDomain)) {
+  cancelDictionaryPreparation?.();
+  cancelDictionaryPreparation = null;
+  if (!dictionaryModel.domains().has(dictionaryDomain)) {
     dictionaryDomain = '';
   }
   const terms = dictionaryTerms();
-  const groups = dictionaryAlphabetVisible() ? dictionaryGroups(terms) : [];
+  const groups = dictionaryAlphabetVisible() ? dictionaryModel.groups(terms) : [];
   return `<div class="page-head"><h1>词典</h1>${btn('新建词条','newTerm','plus','btn primary')}</div>
     <div class="dictionary-controls" id="dictionaryControls">
-      <div class="dictionary-search"><input class="input" id="dictionaryQuery" placeholder="搜索词条、别名或释义" aria-label="搜索词条" value="${E(dictionaryQuery)}">
-      <select id="dictionaryDomain" aria-label="词条领域"><option value="">全部领域</option>${domains.map(domain => `<option value="${E(domain)}" ${dictionaryDomain === domain ? 'selected' : ''}>${E(domain)}</option>`).join('')}</select></div>
+      <div class="dictionary-search"><input class="input" id="dictionaryQuery" placeholder="搜索词条、别名或释义" aria-label="搜索词条" value="${E(dictionaryQuery)}"></div>
+      <div id="dictionaryDomain" class="dictionary-domains" role="group" aria-label="词条领域">${dictionaryDomainControls()}</div>
       <div class="dictionary-toolbar"><div class="dictionary-views" id="dictionaryViews" role="group" aria-label="词条范围">${[['all','全部'],['favorites','收藏'],['recent','最近']].map(([view,label]) => `<button data-action="dictionaryView:${view}" aria-pressed="${dictionaryView === view}">${label}</button>`).join('')}</div><small id="dictionaryCount">${terms.length} 个词条</small></div>
       <nav class="dictionary-alphabet" id="dictionaryAlphabet" aria-label="词典字母导航" ${dictionaryAlphabetVisible() ? '' : 'hidden'}>${dictionaryAlphabet(groups)}</nav>
     </div>
@@ -2372,6 +2404,7 @@ function restoreReadingPosition(position, context = readingContext()) {
 }
 
 function renderPage() {
+  dictionaryList.disconnect();
   const node = get(current);
   const page = $('page');
   page.classList.toggle('reading-columns', readingColumns && !edit);
@@ -2445,6 +2478,9 @@ function renderPage() {
     html = node ? renderArticle(node) : renderHome();
   }
   page.innerHTML = html;
+  if (current === 'dictionary') {
+    dictionaryList.mount();
+  }
   if ($('stockResults')) {
     if (store.native) {
       void renderStockOnly();
@@ -3206,7 +3242,15 @@ case 'saveTerm':
   break;
 case 'dictionaryMore':
   dictionaryLimits.set(arg, (dictionaryLimits.get(arg) || 60) + 60);
-  renderDictionaryResults();
+  if (!dictionaryList.ensure(arg)) {
+    renderDictionaryResults();
+  }
+  updateDictionaryLetter();
+  break;
+case 'dictionaryDomain':
+  dictionaryDomain = arg;
+  $('dictionaryDomain').innerHTML = dictionaryDomainControls();
+  resetDictionaryResults();
   break;
 case 'dictionaryView':
   dictionaryView = arg;
@@ -4013,11 +4057,6 @@ document.addEventListener('change', event => {
     collections.select(field.dataset.collectionSelect, field.checked);
     return;
   }
-  if (field.id === 'dictionaryDomain') {
-    dictionaryDomain = field.value;
-    resetDictionaryResults();
-    return;
-  }
   if (field.id === 'tabLimit') {
     void changeTabLimit(field.value).catch(error => toast('标签设置未保存：'+String(error)));
   } else if (field.dataset.moduleVisible) {
@@ -4277,6 +4316,12 @@ if (['allstocks','companyLibrary'].includes(current)) {
   module = 'companies';
 }
 render();
+if (current !== 'dictionary') {
+  cancelDictionaryPreparation = prepareDictionaryEntries(
+    () => dictionaryModel.search(''),
+    () => dictionaryModel.groups(dictionaryModel.search('')),
+  );
+}
 restoreCompanyPosition();
 $('scroll').scrollTop = restoredSession.scroll;
 updateDictionaryLetter();

@@ -35,6 +35,8 @@ mkdir -p "$app_bundle/Contents/Resources/mcp"
 cp src/api/mcp-server.mjs src/api/mcp-tools.json src/api/icon-image.mjs "$app_bundle/Contents/Resources/mcp/"
 mkdir -p "$app_bundle/Contents/Resources/licenses"
 cp src/editor/vendor/*.txt "$app_bundle/Contents/Resources/licenses/"
+cp COPYRIGHT "$app_bundle/Contents/Resources/COPYRIGHT"
+node scripts/write_authorship.mjs "$app_bundle/Contents/Resources/authorship.json"
 codesign --force --deep --sign - "$app_bundle"
 codesign --verify --deep --strict "$app_bundle"
 staging_directory=$(mktemp -d)

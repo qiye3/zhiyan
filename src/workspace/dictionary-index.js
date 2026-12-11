@@ -38,6 +38,33 @@ function termEntries(page) {
   return entries;
 }
 
+/** 首屏呈现后按约 6ms 一批计算拼音，进入词典时直接复用。 */
+export function prepareDictionaryEntries(getPages, ready) {
+  let pages = null;
+  let position = 0;
+  let timer = null;
+  function advance() {
+    pages ||= getPages();
+    const started = performance.now();
+    while (position < pages.length && performance.now() - started < 6) {
+      termEntries(pages[position]);
+      position += 1;
+    }
+    if (position < pages.length) {
+      timer = setTimeout(advance, 16);
+    } else {
+      pages = null;
+      timer = null;
+      ready();
+    }
+  }
+  timer = setTimeout(advance, 250);
+  return () => {
+    clearTimeout(timer);
+    pages = null;
+  };
+}
+
 export function dictionaryGroups(pages) {
   const groups = new Map(dictionaryLetters.map(letter => [letter, []]));
   for (const page of pages) {

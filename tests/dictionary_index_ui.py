@@ -88,10 +88,10 @@ def check_index(page, identifiers):
     page.locator('[data-action="dictionaryView:favorites"]').click()
     favorite_ids = page.locator('#dictionaryResults .dictionary-row').evaluate_all('rows => [...new Set(rows.map(row => row.dataset.nodeId))]')
     assert set(favorite_ids) == {identifiers['市盈率'], identifiers['净资产收益率']}
-    page.locator('#dictionaryDomain').select_option('半导体技术')
+    page.locator('[data-action="dictionaryDomain:半导体技术"]').click()
     assert page.locator('#dictionaryResults .dictionary-row').count() == 0
     assert '没有匹配' in page.locator('#dictionaryResults').inner_text()
-    page.locator('#dictionaryDomain').select_option('')
+    page.locator('[data-action="dictionaryDomain:"]').click()
     page.locator('[data-action="dictionaryView:recent"]').click()
     recent_ids = page.locator('#dictionaryResults .dictionary-row').evaluate_all('rows => rows.map(row => row.dataset.nodeId)')
     assert recent_ids == [atomic_id, identifiers['市盈率']], recent_ids

@@ -1,6 +1,6 @@
 use crate::ExitPermission;
 use std::sync::atomic::Ordering;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{App, Emitter, Manager};
 
 pub fn install(app: &App) -> tauri::Result<()> {
@@ -15,12 +15,19 @@ pub fn install(app: &App) -> tauri::Result<()> {
         true,
         Some("CmdOrCtrl+Q"),
     )?;
+    let authorship = AboutMetadata {
+        authors: Some(vec!["Qiye".into()]),
+        copyright: Some("Copyright © 2026 Qiye. All rights reserved.".into()),
+        website: Some("https://github.com/qiye3/zhiyan".into()),
+        credits: Some("原创作者：Qiye\n原创标识：ZHIYAN-QIYE-ORIGINAL\n源项目：https://github.com/qiye3/zhiyan".into()),
+        ..Default::default()
+    };
     let application = Submenu::with_items(
         handle,
         "知研",
         true,
         &[
-            &PredefinedMenuItem::about(handle, None, None)?,
+            &PredefinedMenuItem::about(handle, Some("关于知研"), Some(authorship))?,
             &PredefinedMenuItem::separator(handle)?,
             &PredefinedMenuItem::services(handle, None)?,
             &PredefinedMenuItem::separator(handle)?,
@@ -46,7 +53,8 @@ pub fn install(app: &App) -> tauri::Result<()> {
     menu.insert(&file_menu, 1)?;
     let zoom_in = MenuItem::with_id(handle, "zoom-in", "放大", true, Some("CmdOrCtrl+="))?;
     let zoom_out = MenuItem::with_id(handle, "zoom-out", "缩小", true, Some("CmdOrCtrl+-"))?;
-    let zoom_reset = MenuItem::with_id(handle, "zoom-reset", "实际大小", true, Some("CmdOrCtrl+0"))?;
+    let zoom_reset =
+        MenuItem::with_id(handle, "zoom-reset", "实际大小", true, Some("CmdOrCtrl+0"))?;
     let view_menu = Submenu::with_items(
         handle,
         "显示",

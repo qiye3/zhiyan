@@ -1,7 +1,9 @@
 [package]
 name = "zhiyan"
-version = "0.9.7"
+version = "0.9.8"
 edition = "2021"
+authors = ["Qiye"]
+repository = "https://github.com/qiye3/zhiyan"
 
 [lib]
 name = "zhiyan_lib"
