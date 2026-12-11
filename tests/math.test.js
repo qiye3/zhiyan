@@ -67,3 +67,25 @@ test('invalid and incomplete formulas remain readable and untrusted TeX cannot c
   const untrusted = renderMarkdown(String.raw`$\href{https://example.com}{link}$ $\includegraphics{https://example.com/x.png}$`);
   assert.doesNotMatch(untrusted, /<a\b|<img\b/);
 });
+
+test('AI LaTeX delimiters render in paragraphs, blocks and quotes without changing literal code', () => {
+  const source = String.raw`行内 \(2+(-2)=0\)，行内展示 \[x_i^2\] 后文。
+
+\[
+b_{n-1}2^{n-1}\quad\text{改为}\quad -b_{n-1}2^{n-1}
+\]
+
+> \[
+> \sum_i D_i s_i
+> \]
+
+末段`;
+  const html = renderMarkdown(source);
+  assert.equal((html.match(/class="katex-mathml"/g) || []).length, 4);
+  assert.match(html, /<p>末段<\/p>/);
+  assert.doesNotMatch(html, /katex-error|<em>/);
+  for (const literal of [String.raw`\(x`, String.raw`\\(x\\)`, String.raw`\[x`, '`\\(x\\)`', '```tex\n\\[x\\]\n```']) {
+    assert.doesNotMatch(renderMarkdown(literal), /class="katex/, literal);
+  }
+  assert.deepEqual(knowledgeReferences(String.raw`\([[formula]]\) [[actual|标题]]`), ['actual']);
+});

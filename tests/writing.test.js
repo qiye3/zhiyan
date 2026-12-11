@@ -26,6 +26,17 @@ test('knowledge links exclude literal code and preserve link labels', () => {
   assert.match(html, /<pre[^>]*><code>\[\[block\]\]/);
 });
 
+test('knowledge links with a custom title resolve by ID and escape display labels', () => {
+  const reference = 'cs_programming_data_representation';
+  const source = `[[${reference}|数据类型与数据表示]] [[missing|待补充]]`;
+  const resolve = value => value === reference ? { id: value, title: '原标题' } : null;
+  const html = renderMarkdown(source, resolve);
+  assert.match(html, /data-action="go:cs_programming_data_representation">数据类型与数据表示<\/button>/);
+  assert.match(html, /class="missing-link">待补充<\/span>/);
+  assert.deepEqual(knowledgeReferences(source), [reference, 'missing']);
+  assert.doesNotMatch(renderMarkdown(`[[${reference}|<script>]]`, resolve), /<script>/);
+});
+
 test('session restores the current editor and ignores deleted or missing pages', () => {
   const nodes = { note: { body: '已落盘草稿' }, removed: { deleted: true } };
   const session = restoreSession({

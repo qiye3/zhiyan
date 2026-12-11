@@ -6,11 +6,65 @@ use client::Client;
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 const MAX_CACHED_THREADS: usize = 3;
 const HISTORY_CHARACTER_BUDGET: usize = 180_000;
+
+#[cfg(target_os = "macos")]
+fn protected_command(executable: &Path, home: &Path) -> Command {
+    let mut command = Command::new("/usr/bin/sandbox-exec");
+    for (parameter, folder) in [
+        ("ZHIYAN_DESKTOP", "Desktop"),
+        ("ZHIYAN_DOCUMENTS", "Documents"),
+        ("ZHIYAN_DOWNLOADS", "Downloads"),
+    ] {
+        command
+            .arg("-D")
+            .arg(format!("{parameter}={}", home.join(folder).display()));
+    }
+    // 问答仅使用显式传入的资料。阻止技能软链接等后台扫描触发 macOS 文件夹授权。
+    command.args([
+        "-p",
+        "(version 1) (allow default) (deny file-read* (subpath (param \"ZHIYAN_DESKTOP\")) (subpath (param \"ZHIYAN_DOCUMENTS\")) (subpath (param \"ZHIYAN_DOWNLOADS\")))",
+    ]);
+    command.arg(executable);
+    command
+}
+
+pub(super) fn command(profile: &Value, directory: &Path) -> AiResult<Command> {
+    std::fs::create_dir_all(directory).map_err(error)?;
+    let executable = models::codex_path(profile)?;
+    #[cfg(target_os = "macos")]
+    let mut command = protected_command(
+        &executable,
+        &std::fs::canonicalize(std::env::var("HOME").map_err(error)?).map_err(error)?,
+    );
+    #[cfg(not(target_os = "macos"))]
+    let mut command = Command::new(executable);
+    command
+        .args(["app-server", "--stdio"])
+        .current_dir(directory);
+    // 模型目录和问答采用同一启动配置，不从调用进程继承工作目录。
+    for setting in [
+        "model_provider=\"openai\"",
+        "features.shell_tool=false",
+        "features.apps=false",
+        "features.plugins=false",
+        "features.hooks=false",
+        "features.multi_agent=false",
+        "features.memories=false",
+        "skills.include_instructions=false",
+        "skills.bundled.enabled=false",
+        "project_doc_max_bytes=0",
+        "notify=[]",
+    ] {
+        command.args(["-c", setting]);
+    }
+    Ok(command)
+}
 
 #[derive(Default)]
 pub struct Sessions(Mutex<Option<Workspace>>);

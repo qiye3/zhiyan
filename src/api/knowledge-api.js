@@ -1,9 +1,10 @@
+import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
 import { builtInIcons, summarizePageIcon } from '../workspace/icons.js';
 import { requirePage, directorySiblings, isDirectoryPage, planPageIcon, planPageOrder } from './page-metadata.js';
 import { sortTreePages } from '../workspace/tree-arrangement.js';
 import { parseTermImport } from './term-import.js';
 import { validateSnapshot } from '../storage/validation.js';
-import { isTerm, termAliases, resolveKnowledgePage } from '../workspace/terms.js';
+import { isTerm, termAliases } from '../workspace/terms.js';
 import { knowledgeReferences } from '../editor/markdown.js';
 
 function pagePath(snapshot, page) {
@@ -231,10 +232,11 @@ export function planMarkdownImports(snapshot, documents, versionFor, editingId, 
     }
   }
   validateSnapshot(updated);
+  const knowledgeIndex = createKnowledgeIndex(() => updated.nodes);
   for (const result of results) {
     result.path = pagePath(updated, updated.nodes[result.id]);
     result.unresolved_references = knowledgeReferences(updated.nodes[result.id].body)
-      .filter(reference => !resolveKnowledgePage(updated.nodes, reference));
+      .filter(reference => !knowledgeIndex.resolve(reference));
   }
   return { changes, results };
 }

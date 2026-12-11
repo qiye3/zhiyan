@@ -1,8 +1,8 @@
-use super::super::{error, models, AiResult};
+use super::super::{error, AiResult};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
@@ -18,30 +18,7 @@ pub struct Client {
 
 impl Client {
     pub fn connect(profile: &Value, directory: &Path, cancelled: &AtomicBool) -> AiResult<Self> {
-        std::fs::create_dir_all(directory).map_err(error)?;
-        let mut command = Command::new(models::codex_path(profile)?);
-        command
-            .args(["app-server", "--stdio"])
-            .current_dir(directory);
-        // 登录仍交给 Codex；知识库对话不开放主机执行、插件、钩子或自动发现技能。
-        for setting in [
-            "model_provider=\"openai\"",
-            "features.shell_tool=false",
-            "features.apps=false",
-            "features.plugins=false",
-            "features.hooks=false",
-            "features.codex_hooks=false",
-            "features.plugin_hooks=false",
-            "features.multi_agent=false",
-            "features.js_repl=false",
-            "features.memories=false",
-            "features.skip_host_skill_discovery=true",
-            "skills.include_instructions=false",
-            "project_doc_max_bytes=0",
-            "notify=[]",
-        ] {
-            command.args(["-c", setting]);
-        }
+        let mut command = super::command(profile, directory)?;
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

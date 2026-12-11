@@ -1,6 +1,7 @@
 import { StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import { parseKnowledgeReference } from './knowledge-reference.js';
 import { renderMarkdown, externalUrl, externalLinkTitle } from './markdown.js';
 import { mathNodeNames, mathIsClosed, mathExpression } from './math-syntax.js';
 import { renderMath } from './math.js';
@@ -114,7 +115,8 @@ class KnowledgeLinkWidget extends WidgetType {
     if (this.target) {
       link.dataset.knowledgeId = this.target.id;
     }
-    link.textContent = this.target?.title || this.reference;
+    const { reference, label } = parseKnowledgeReference(this.reference);
+    link.textContent = label || this.target?.title || reference;
     link.title = this.target ? '⌘ 点击打开关联知识；单击继续编辑' : '知识链接未找到：' + this.reference;
     link.addEventListener('mousedown', event => {
       if (this.target && (event.metaKey || event.ctrlKey)) {
@@ -366,7 +368,7 @@ function decorateMarkdown(state, resolveLink, onOpenLink, rangeFrom = 0, rangeTo
       while (ancestor && ancestor.name !== 'Highlight') {
         ancestor = ancestor.parent;
       }
-      replace(from, to, new KnowledgeLinkWidget(match[1], resolveLink(match[1]), onOpenLink, !!ancestor));
+      replace(from, to, new KnowledgeLinkWidget(match[1], resolveLink(parseKnowledgeReference(match[1]).reference), onOpenLink, !!ancestor));
     }
   }
   for (const [from, classes] of lineStyles) {

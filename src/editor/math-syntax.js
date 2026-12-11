@@ -4,25 +4,30 @@ export const mathNodeNames = new Set(['MathBlock', 'InlineMath', 'DisplayMath'])
 
 function closingDelimiter(text, start, delimiter) {
   for (let position = start; position < text.length; position++) {
-    if (text[position] === '\\') {
-      position++;
-      continue;
-    }
     if (text.startsWith(delimiter, position) && text[position - 1] !== '$'
         && text[position + delimiter.length] !== '$') {
       return position;
+    }
+    if (text[position] === '\\') {
+      position++;
     }
   }
   return -1;
 }
 
-function startsMathBlock(line) {
-  return line.indent < line.baseIndent + 4
-    && line.text.startsWith('$$', line.pos) && line.text[line.pos + 2] !== '$';
+function blockClosingMark(line) {
+  if (line.indent >= line.baseIndent + 4) {
+    return null;
+  }
+  if (line.text.startsWith('$$', line.pos) && line.text[line.pos + 2] !== '$') {
+    return '$$';
+  }
+  return line.text.startsWith('\\[', line.pos) ? '\\]' : null;
 }
 
 function parseMathBlock(context, line) {
-  if (!startsMathBlock(line)) {
+  const closingMark = blockClosingMark(line);
+  if (!closingMark) {
     return false;
   }
   const from = context.lineStart + line.pos;
@@ -30,7 +35,7 @@ function parseMathBlock(context, line) {
   let contentStart = line.pos + 2;
   let to = from + 2;
   do {
-    const closing = closingDelimiter(line.text, contentStart, '$$');
+    const closing = closingDelimiter(line.text, contentStart, closingMark);
     const closed = closing >= 0 && !line.text.slice(closing + 2).trim();
     if (closing >= 0 && !closed && children.length === 1) {
       // 同一行还有正文时，交给行内解析，不能把后面的段落吞入公式块。
@@ -57,15 +62,22 @@ function parseMathBlock(context, line) {
 }
 
 function parseInlineMath(context, character, position) {
-  if (character !== 36 || context.char(position - 1) === 36) {
+  let delimiter;
+  let closingMark;
+  if (character === 36 && context.char(position - 1) !== 36) {
+    delimiter = context.char(position + 1) === 36 ? '$$' : '$';
+    closingMark = delimiter;
+  } else if (character === 92 && [40, 91].includes(context.char(position + 1))) {
+    delimiter = context.char(position + 1) === 40 ? '\\(' : '\\[';
+    closingMark = delimiter === '\\(' ? '\\)' : '\\]';
+  } else {
     return -1;
   }
-  const delimiter = context.char(position + 1) === 36 ? '$$' : '$';
   const remaining = context.slice(position + delimiter.length, context.end);
   if (delimiter === '$' && (!remaining || /^\s/.test(remaining))) {
     return -1;
   }
-  const closing = closingDelimiter(remaining, 0, delimiter);
+  const closing = closingDelimiter(remaining, 0, closingMark);
   if (closing < 0 || remaining.slice(0, closing).includes('\n')) {
     return -1;
   }
@@ -76,7 +88,8 @@ function parseInlineMath(context, character, position) {
   const contentFrom = position + delimiter.length;
   const contentTo = contentFrom + closing;
   const to = contentTo + delimiter.length;
-  return context.addElement(context.elt(delimiter === '$' ? 'InlineMath' : 'DisplayMath', position, to, [
+  const inline = delimiter === '$' || delimiter === '\\(';
+  return context.addElement(context.elt(inline ? 'InlineMath' : 'DisplayMath', position, to, [
     context.elt('MathMark', position, contentFrom),
     context.elt('MathText', contentFrom, contentTo),
     context.elt('MathMark', contentTo, to),
@@ -96,9 +109,10 @@ export const mathExtension = {
     name: 'MathBlock',
     before: 'FencedCode',
     parse: parseMathBlock,
-    endLeaf: (_context, line) => startsMathBlock(line),
+    endLeaf: (_context, line) => !!blockClosingMark(line),
   }],
-  parseInline: [{ name: 'InlineMath', after: 'Escape', parse: parseInlineMath }],
+  // 必须先于 Escape 识别，否则 AI 常用的反斜杠定界符会被当成转义字符吃掉。
+  parseInline: [{ name: 'InlineMath', before: 'Escape', parse: parseInlineMath }],
 };
 
 export function mathIsClosed(node) {

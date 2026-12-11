@@ -6,6 +6,7 @@ import { codeTokens, codeTokenStyle } from './code-theme.js';
 import { imageUrl } from './images.js';
 import { parseFlowchart, renderFlowchart } from './flowchart.js';
 import { referenceExtension, documentReferences } from './references.js';
+import { parseKnowledgeReference } from './knowledge-reference.js';
 
 export const markdownParser = parser.configure([GFM, highlightExtension, referenceExtension, mathExtension]);
 const hiddenMarkers = new Set([
@@ -38,6 +39,9 @@ export function externalLinkTitle(url) {
 }
 
 export function knowledgeReferences(source) {
+  if (!source.includes('[[')) {
+    return [];
+  }
   const excluded = [];
   markdownParser.parse(source).iterate({
     enter(node) {
@@ -49,7 +53,7 @@ export function knowledgeReferences(source) {
   });
   return [...source.matchAll(/\[\[([^\]\n]+)\]\]/g)]
     .filter(match => !excluded.some(([from, to]) => match.index >= from && match.index < to))
-    .map(match => match[1]);
+    .map(match => parseKnowledgeReference(match[1]).reference);
 }
 
 function renderCodeBlock(code, info = '') {
@@ -85,10 +89,12 @@ export function renderMarkdown(source, resolveLink = () => null, { sourceMap = f
     let position = 0;
     for (const match of value.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
       result += mappedText(from + position, from + match.index, escapeHtml(value.slice(position, match.index)));
-      const target = resolveLink(match[1]);
+      const { reference, label: customLabel } = parseKnowledgeReference(match[1]);
+      const target = resolveLink(reference);
+      const title = escapeHtml(customLabel || target?.title || reference);
       const label = target && interactive
-        ? `<button class="link-btn" data-knowledge-id="${escapeHtml(target.id)}" data-action="go:${escapeHtml(target.id)}">${escapeHtml(target.title)}</button>`
-        : `<span class="${target ? 'link-btn' : 'missing-link'}">${escapeHtml(target?.title || match[1])}</span>`;
+        ? `<button class="link-btn" data-knowledge-id="${escapeHtml(target.id)}" data-action="go:${escapeHtml(target.id)}">${title}</button>`
+        : `<span class="${target ? 'link-btn' : 'missing-link'}">${title}</span>`;
       result += mappedText(from + match.index, from + match.index + match[0].length, label);
       position = match.index + match[0].length;
     }

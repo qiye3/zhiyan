@@ -1,3 +1,4 @@
+import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
 import { documentOutline } from '../workspace/outline.js';
 import { createAiWorkspace } from '../ai/panel.js';
 import { captureContext } from '../ai/context.js';
@@ -7,7 +8,7 @@ import { planTabClose, tabsToClose, normalizeTabLimit, limitOpenTabs, sortPinned
 import { industryCounts, matchingCompanies } from '../workspace/companies.js';
 import { valueChainFor, validateValueChain } from '../workspace/value-chain.js';
 import { researchGroups, researchGroup, groupForIndustry, industriesInGroup, validCompanyFolder, companyFolderPath } from '../workspace/research-groups.js';
-import { isTerm, termAliases, termProperties, searchTerms, resolveKnowledgePage, restoreTermVisits } from '../workspace/terms.js';
+import { isTerm, termAliases, termProperties, searchTerms, restoreTermVisits } from '../workspace/terms.js';
 import { dictionaryLetters, dictionaryGroups } from '../workspace/dictionary-index.js';
 import { dailyDiscovery } from '../workspace/discovery.js';
 import { renderKnowledgePreview } from '../workspace/knowledge-preview.js';
@@ -64,6 +65,10 @@ const hasLoadedWorkspace = !!loaded?.nodes;
 let persisted = { ...loaded };
 delete persisted.nodes;
 let nodes = loaded?.nodes || initial;
+const knowledgeIndex = createKnowledgeIndex(() => nodes);
+const references = createReferenceIndex(knowledgeReferences, reference => {
+  return knowledgeIndex.resolve(reference)?.id || null;
+}, () => knowledgeIndex.resolutionVersion);
 let fav = new Set(persisted.fav || []);
 let homeDiscovery = persisted.dailyDiscovery || null;
 let formulaSnippets = persisted.formulaSnippets || structuredClone(personalMathSnippets);
@@ -149,7 +154,11 @@ const importRefresh = createDeferredRefresh(() => {
 });
 let dictionaryScrollFrame = null;
 
-const $=id=>document.getElementById(id);const all=()=>Object.values(nodes).filter(n=>!n.deleted);const get=id=>nodes[id];const children=id=>sortTreePages(all().filter(n=>n.parent===id&&n.type!=='company'));const companies=()=>all().filter(n=>n.type==='company');const allAttrs=()=>[...attrs,...customAttrs];const getModule=id=>{let n=get(id),seen=new Set();while(n&&n.parent&&!seen.has(n.id)){seen.add(n.id);n=get(n.parent)}return n?.id||'home'};const ancestor=(id,parent)=>{let seen=new Set();while(id&&!seen.has(id)){if(id===parent)return true;seen.add(id);id=get(id)?.parent}return false};const stocksIn=id=>id==='all'||id==='companies'?companies():companies().filter(n=>ancestor(n.industry,id));const studied=n=>!!(n.body&&n.body.trim());const statusText=n=>`<span class="pill"><span class="dot ${n.status!=='待研究'?'filled':''}"></span>${E(n.status)}</span>`;const pathFor=id=>{let arr=[],seen=new Set();while(get(id)&&!seen.has(id)){seen.add(id);arr.unshift(get(id));id=get(id).parent}return arr};const name=id=>get(id)?.title||id;const uid=()=> 'local_'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,12));
+const $ = id => document.getElementById(id);
+const all = () => knowledgeIndex.pages();
+const get = id => nodes[id];
+const children = id => knowledgeIndex.children(id);
+const companies=()=>all().filter(n=>n.type==='company');const allAttrs=()=>[...attrs,...customAttrs];const getModule=id=>{let n=get(id),seen=new Set();while(n&&n.parent&&!seen.has(n.id)){seen.add(n.id);n=get(n.parent)}return n?.id||'home'};const ancestor=(id,parent)=>{let seen=new Set();while(id&&!seen.has(id)){if(id===parent)return true;seen.add(id);id=get(id)?.parent}return false};const stocksIn=id=>id==='all'||id==='companies'?companies():companies().filter(n=>ancestor(n.industry,id));const studied=n=>!!(n.body&&n.body.trim());const statusText=n=>`<span class="pill"><span class="dot ${n.status!=='待研究'?'filled':''}"></span>${E(n.status)}</span>`;const pathFor=id=>{let arr=[],seen=new Set();while(get(id)&&!seen.has(id)){seen.add(id);arr.unshift(get(id));id=get(id).parent}return arr};const name=id=>get(id)?.title||id;const uid=()=> 'local_'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,12));
 let saving=false,saveError='',saveSeq=0;
 let restoring = false;
 let apiWriting = false;
@@ -218,7 +227,12 @@ function scheduleSessionSave() {
   sessionDirty = true;
   autosave.schedule();
 }
+function invalidateKnowledge(nodeIds) {
+  knowledgeIndex.invalidate(nodeIds);
+  references.invalidate(nodeIds);
+}
 function persist(nodeIds) {
+  invalidateKnowledge(nodeIds);
   sessionDirty = false;
   const sequence = ++saveSeq;
   saving = true;
@@ -235,6 +249,8 @@ function persist(nodeIds) {
       renderStatus();
     }
   }).catch(error => {
+    references.invalidate();
+    knowledgeIndex.invalidate();
     if (sequence === saveSeq) {
       saving = false;
       saveError = String(error);
@@ -741,6 +757,7 @@ async function commitTreeMove(sourceId, targetId, position) {
           node.sortOrder = original.sortOrder;
         }
       }
+      invalidateKnowledge(plan.updates.map(update => update.id));
       throw error;
     }
     if (get(current)) {
@@ -913,7 +930,7 @@ function renderTabs() {
         ? `<button class="tab-pin" data-action="toggleTabPin:${E(id)}" aria-label="取消固定 ${E(tabTitle(id))}" title="取消固定">${I('pin')}</button>`
         : `<button class="tab-close" data-action="closeTab:${E(id)}" aria-label="关闭 ${E(tabTitle(id))}">${I('x')}</button>`}
     </div>`).join('');
-  $('tabs').innerHTML = `<div class="tab-strip" role="tablist" aria-label="打开的页面">${tabs}</div><div class="tab-tools">${ib('down','tabList','打开的标签页（'+openTabs.length+'）',openTabs.length ? '' : 'disabled')}${ib('split','chooseSidePage','左右分栏打开文档')}${ib('plus','search','打开页面')}</div>`;
+  $('tabs').innerHTML = `<div class="tab-strip" role="tablist" aria-label="打开的页面">${tabs}</div><div class="tab-tools">${ib('down','tabList','打开的标签页（'+openTabs.length+'）',openTabs.length ? '' : 'disabled')}${ib('split','chooseSidePage','左右分栏打开文档')}</div>`;
   const active = $('tabs').querySelector('.tab.active');
   active?.scrollIntoView({ block:'nearest', inline:'nearest' });
 }
@@ -1081,7 +1098,7 @@ function nodeRow(n,showState=true){return `<button class="list-row" data-action=
 function companyRow(n){return `<button class="list-row" data-action="go:${n.id}"><span class="symbol">${E(n.title.slice(0,1))}</span><span class="spacer" style="min-width:0"><span class="name truncate" style="display:block">${E(n.title)}</span><span class="mono muted">${E(n.code)}</span></span>${statusText(n)}${I('right')}</button>`}
 function empty(title,msg,action='',label=''){return `<div class="empty"><h3>${E(title)}</h3>${action?btn(label,action,'plus'):''}</div>`}
 function md(markdown, selectable = false) {
-  return renderMarkdown(String(markdown || ''), reference => resolveKnowledgePage(nodes, reference), { sourceMap: selectable });
+  return renderMarkdown(String(markdown || ''), reference => knowledgeIndex.resolve(reference), { sourceMap: selectable });
 }
 
 function readingContext(pane = 'main') {
@@ -1468,12 +1485,12 @@ function renderHome() {
   const dateLabel = new Intl.DateTimeFormat('zh-CN', { month:'long', day:'numeric', weekday:'long' }).format(new Date());
   const articles = recommendation.articles.map(get);
   const term = get(recommendation.term);
-  const card = (node, index) => `<button class="discovery-card" data-node-id="${E(node.id)}" data-action="go:${E(node.id)}"><span class="discovery-index">0${index+1}</span><small>${E(pathFor(node.id).slice(0,-1).map(parent => parent.title).join(' / ') || typeTitle(node))}</small><h2>${E(node.title)}${collections.dots(node.id)}</h2><div class="markdown-preview discovery-excerpt">${renderKnowledgePreview(node,240,reference => resolveKnowledgePage(nodes,reference))}</div><span class="discovery-read">打开阅读 ${I('right')}</span></button>`;
+  const card = (node, index) => `<button class="discovery-card" data-node-id="${E(node.id)}" data-action="go:${E(node.id)}"><span class="discovery-index">0${index+1}</span><small>${E(pathFor(node.id).slice(0,-1).map(parent => parent.title).join(' / ') || typeTitle(node))}</small><h2>${E(node.title)}${collections.dots(node.id)}</h2><div class="markdown-preview discovery-excerpt">${renderKnowledgePreview(node,240,reference => knowledgeIndex.resolve(reference))}</div><span class="discovery-read">打开阅读 ${I('right')}</span></button>`;
   return `<div class="home-content">
     <div class="home-heading"><div><small class="home-date">${E(dateLabel)}</small><h1>今天，发现一点新知</h1></div><span class="spacer"></span><span id="homeSaveStatus" aria-live="polite"></span><div class="actions">${current !== 'home' ? btn('继续上次工作','resumeWorkspace','left') : ''}${btn('新建笔记','new','plus','btn primary')}</div></div>
     <div class="home-shortcuts">${btn('资料库','module:library','book','plain')}${btn('词典','module:dictionary','dictionary','plain')}${btn('收藏与分类','module:favorites','star','plain')}${btn('公司','module:companies','building','plain')}${btn('设置与数据','module:settings','settings','plain')}</div>
     <section class="discovery-section"><div class="section-head"><h2>今日推荐</h2><span class="spacer"></span>${btn('换一批','refreshDiscovery','history','plain')}</div><div class="discovery-grid">${articles.map(card).join('') || '<div class="home-empty">写下第一篇研究，下一次在这里重逢。</div>'}</div></section>
-    ${term ? `<button class="discovery-term" data-node-id="${E(term.id)}" data-action="go:${E(term.id)}"><span class="discovery-term-label">${I('dictionary')} 今日词条</span><strong>${E(term.title)}</strong><div class="spacer markdown-preview">${renderKnowledgePreview(term,160,reference => resolveKnowledgePage(nodes,reference))}</div>${I('right')}</button>` : ''}
+    ${term ? `<button class="discovery-term" data-node-id="${E(term.id)}" data-action="go:${E(term.id)}"><span class="discovery-term-label">${I('dictionary')} 今日词条</span><strong>${E(term.title)}</strong><div class="spacer markdown-preview">${renderKnowledgePreview(term,160,reference => knowledgeIndex.resolve(reference))}</div>${I('right')}</button>` : ''}
     <div class="home-columns"><section><div class="section-head"><h2>最近研究</h2>${btn('全部','module:recent','','plain')}</div><div class="home-list">${visited.length ? visited.slice(0,4).map(node => homeRow(node)).join('') : '<div class="home-empty">暂无最近研究</div>'}</div></section>
     <section><div class="section-head"><h2>收藏</h2>${btn('管理分类','module:favorites','','plain')}</div><div class="home-list">${favorites.length ? favorites.map(node => homeRow(node)).join('') : '<div class="home-empty">暂无收藏</div>'}</div></section></div>
   </div>`;
@@ -1483,6 +1500,9 @@ function homeRow(node) {
   return `<button class="home-row" data-action="go:${E(node.id)}">${I(pageIcon(node))}<span class="spacer"><strong>${E(node.title)}</strong><small>${E(location)}</small></span>${collections.dots(node.id)}${I('right')}</button>`;
 }
 function renderHomeScreen() {
+  if (!homeVisible) {
+    return;
+  }
   $('homeScreen').innerHTML = renderHome();
 }
 function companyFolderCard(folder, counts) {
@@ -1851,9 +1871,6 @@ function companyOverview(node) {
 }
 
 function propertiesView(n){return `<div class="section-head"><h2>研究属性</h2><span class="spacer"></span>${btn('新增属性定义','newAttr','plus')}</div><div class="field-grid">${allAttrs().map(([key,label,desc])=>`<div class="panel pad"><label class="form-label" title="${E(desc)}" for="attr_${E(key)}">${E(label)}</label><textarea id="attr_${E(key)}" data-prop="${E(key)}" placeholder="待补充">${E(n.props[key]||'')}</textarea></div>`).join('')}</div><div class="row" style="margin-top:16px"><span class="spacer"></span>${btn('保存属性','saveProps','save','btn primary')}</div>`}
-const references = createReferenceIndex(knowledgeReferences, reference => {
-  return resolveKnowledgePage(nodes, reference)?.id || null;
-});
 function related(node) {
   return references.related(node, all());
 }
@@ -2116,6 +2133,7 @@ async function saveTermDialog() {
     } else {
       delete nodes[identifier];
     }
+    invalidateKnowledge([identifier]);
     throw error;
   }
   closeModal();
@@ -2356,7 +2374,7 @@ function renderPage() {
         renderStatus();
       },
       resolveLink(reference) {
-        return resolveKnowledgePage(nodes, reference);
+        return knowledgeIndex.resolve(reference);
       },
       onOpenLink(id) {
         void go(id);
@@ -4162,7 +4180,7 @@ sidePane = createSidePane({ pane: $('sidePane'), divider: $('paneDivider'), work
   getNode: get,
   markdown: md,
   snapshot,
-  resolveLink: reference => resolveKnowledgePage(nodes, reference),
+  resolveLink: reference => knowledgeIndex.resolve(reference),
   getFormulaSnippets: () => formulaSnippets,
   getLinkNodes: () => nodes,
   saveImage: file => store.saveImage(file),
@@ -4271,6 +4289,7 @@ const knowledgeApi = createKnowledgeApi({
           delete nodes[identifier];
         }
       }
+      invalidateKnowledge(Object.keys(changes));
       throw error;
     } finally {
       apiWriting = false;

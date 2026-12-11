@@ -1,5 +1,35 @@
 use super::*;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn ai_process_cannot_follow_skill_links_into_protected_folders() {
+    let temporary = tempfile::tempdir().unwrap();
+    let home = temporary.path().canonicalize().unwrap();
+    for folder in ["Desktop", "Documents", "Downloads", "ai-workspace"] {
+        std::fs::create_dir(home.join(folder)).unwrap();
+        std::fs::write(home.join(folder).join("fixture.txt"), "artificial fixture").unwrap();
+    }
+    let allowed = protected_command(Path::new("/bin/cat"), &home)
+        .arg(home.join("ai-workspace/fixture.txt"))
+        .output()
+        .unwrap();
+    assert!(
+        allowed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    for folder in ["Desktop", "Documents", "Downloads"] {
+        let link = home.join(format!("skill-{folder}"));
+        std::os::unix::fs::symlink(home.join(folder), &link).unwrap();
+        let denied = protected_command(Path::new("/bin/cat"), &home)
+            .arg(link.join("fixture.txt"))
+            .output()
+            .unwrap();
+        assert!(!denied.status.success());
+        assert!(denied.stdout.is_empty());
+    }
+}
+
 fn request(messages: Value) -> GenerateRequest {
     GenerateRequest {
         request_id: "request-1".into(),

@@ -46,7 +46,10 @@ fn error(error: impl std::fmt::Display) -> String {
 }
 
 #[tauri::command]
-pub fn ai_load(store: State<'_, crate::Store>, sessions: State<'_, CodexSessions>) -> AiResult<Value> {
+pub fn ai_load(
+    store: State<'_, crate::Store>,
+    sessions: State<'_, CodexSessions>,
+) -> AiResult<Value> {
     // 整库恢复后重新加载会话，避免复用恢复前同编号的旧上下文。
     sessions.clear();
     let database = store.0.lock().map_err(error)?;
@@ -220,7 +223,12 @@ pub async fn ai_list_models(app: tauri::AppHandle, profile: String) -> AiResult<
     tauri::async_runtime::spawn_blocking(move || {
         validate_profile(&profile)?;
         let config = load_config(&app)?;
-        models::list(&profile, &config["profiles"][&profile])
+        let directory = app
+            .path()
+            .app_data_dir()
+            .map_err(error)?
+            .join("ai-workspace");
+        models::list(&profile, &config["profiles"][&profile], &directory)
     })
     .await
     .map_err(error)?

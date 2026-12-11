@@ -1,7 +1,7 @@
 use super::{error, keychain, AiResult};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -32,9 +32,9 @@ pub fn endpoint(profile: &Value) -> AiResult<String> {
     Ok(endpoint.to_owned())
 }
 
-pub fn list(provider: &str, profile: &Value) -> AiResult<Value> {
+pub fn list(provider: &str, profile: &Value, directory: &Path) -> AiResult<Value> {
     if provider == "codex" {
-        codex_catalog(profile)
+        codex_catalog(profile, directory)
     } else {
         api_catalog(provider, profile)
     }
@@ -65,18 +65,8 @@ fn receive(
     }
 }
 
-fn codex_catalog(profile: &Value) -> AiResult<Value> {
-    let mut child = Command::new(codex_path(profile)?)
-        .args([
-            "app-server",
-            "--stdio",
-            "-c",
-            "model_provider=\"openai\"",
-            "-c",
-            "mcp_servers={}",
-            "-c",
-            "features.shell_tool=false",
-        ])
+fn codex_catalog(profile: &Value, directory: &Path) -> AiResult<Value> {
+    let mut child = super::codex::command(profile, directory)?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
