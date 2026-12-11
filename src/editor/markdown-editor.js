@@ -11,7 +11,7 @@ import { highlightExtension } from './highlight.js';
 import { referenceExtension } from './references.js';
 import { mathExtension } from './math-syntax.js';
 import { formulaInput, toggleMathEnvironment } from './formula-input.js';
-import { knowledgeLinkCompletions } from './knowledge-completion.js';
+import { knowledgeLinkCompletions, knowledgeSectionInput } from './knowledge-completion.js';
 import { imagePaste } from './image-paste.js';
 import { codeHighlighting } from './code-highlighting.js';
 
@@ -86,9 +86,10 @@ export function mountMarkdownEditor(container, options) {
         markdown({ base: markdownLanguage, extensions: [highlightExtension, referenceExtension, mathExtension] }),
         history(),
         clipboardImages.extension,
+        knowledgeSectionInput,
         formulaInput(
           options.getFormulaSnippets || (() => ({})),
-          knowledgeLinkCompletions(options.getLinkNodes || (() => ({}))),
+          knowledgeLinkCompletions(options.getLinkNodes || (() => ({})), options.resolveLink),
         ),
         drawSelection(),
         dropCursor(),

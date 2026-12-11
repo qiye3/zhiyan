@@ -69,6 +69,14 @@ def main():
         page.screenshot(path=str(preview.with_name('ai-answer-fixed.png')))
         link.click()
         page.wait_for_function('document.querySelector("#page h1")?.textContent.includes("半导体设备")')
+        page.fill('#aiPrompt', '收起后保留的草稿')
+        page.keyboard.press('Meta+j')
+        page.locator('#aiPanel').wait_for(state='hidden')
+        page.keyboard.press('Meta+j')
+        page.locator('#aiPanel:visible').wait_for()
+        assert page.input_value('#aiPrompt') == '收起后保留的草稿'
+        page.keyboard.press('Control+j')
+        page.locator('#aiPanel').wait_for(state='hidden')
         assert not errors, errors
         browser.close()
 

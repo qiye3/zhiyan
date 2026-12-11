@@ -1,3 +1,5 @@
+import { findDocumentSection } from './sections.js';
+import { parseSectionReference } from '../editor/knowledge-reference.js';
 import { escapeHtml } from '../editor/markdown.js';
 import { exactTerms, isTerm, termAliases } from './terms.js';
 import { renderKnowledgePreview } from './knowledge-preview.js';
@@ -14,10 +16,18 @@ export function createTermPopover(options) {
     trigger = null;
   }
 
-  function previewMarkup(page) {
+  function previewMarkup(page, section) {
     const term = isTerm(page);
+    let title = page.title;
     let details;
-    if (term) {
+    if (section) {
+      const heading = findDocumentSection(page.body, section);
+      title += ' › ' + parseSectionReference(section).title;
+      const excerpt = heading
+        ? renderKnowledgePreview({ body: page.body.slice(heading.from, heading.to) }, 500, options.getPage)
+        : '<p>此小节已被改名或删除。</p>';
+      details = `<small>${escapeHtml(options.pagePath(page.id))}</small><div class="markdown-preview">${excerpt}</div>`;
+    } else if (term) {
       const aliases = termAliases(page).join(' · ');
       details = `${page.props.term_domain ? `<small>${escapeHtml(page.props.term_domain)}</small>` : ''}
         ${aliases ? `<div class="term-preview-aliases">${escapeHtml(aliases)}</div>` : ''}
@@ -27,27 +37,35 @@ export function createTermPopover(options) {
       details = `<small>${escapeHtml(options.pagePath(page.id))}</small>
         <div class="markdown-preview">${excerpt || '<p>暂无正文</p>'}</div>`;
     }
+    let openLabel = term ? '打开词条' : '打开页面';
+    if (section) {
+      openLabel = '打开小节';
+    }
     return `<article class="term-preview">
-      <button class="term-preview-title" data-term-open="${escapeHtml(page.id)}">${escapeHtml(page.title)}</button>
+      <button class="term-preview-title" data-term-open="${escapeHtml(page.id)}">${escapeHtml(title)}</button>
       ${details}
-      <button class="plain" data-term-open="${escapeHtml(page.id)}">${term ? '打开词条' : '打开页面'}</button>
+      <button class="plain" data-term-open="${escapeHtml(page.id)}">${openLabel}</button>
     </article>`;
   }
 
-  function show(query, bounds, sourceId = null, targetId = null) {
+  function show(query, bounds, sourceId = null, targetId = null, section = '', pane = 'main') {
     close();
     const matches = targetId ? [options.getPage(targetId)] : exactTerms(options.pages(), query);
     const pages = matches.filter(page => page && !page.deleted);
     if (targetId && !pages.length) {
       return;
     }
-    const termPreview = !targetId || isTerm(pages[0]);
+    const termPreview = !section && (!targetId || isTerm(pages[0]));
     card = document.createElement('section');
     card.className = 'term-popover';
     card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-label', termPreview ? '词条释义' : '页面概要');
+    let previewLabel = termPreview ? '词条释义' : '页面概要';
+    if (section) {
+      previewLabel = '小节概要';
+    }
+    card.setAttribute('aria-label', previewLabel);
     card.innerHTML = `<button class="term-popover-close" aria-label="${termPreview ? '关闭释义' : '关闭概要'}">×</button>`
-      + (pages.length ? pages.map(previewMarkup).join('')
+      + (pages.length ? pages.map(page => previewMarkup(page, section)).join('')
         : `<div class="term-preview"><strong>${escapeHtml(query)}</strong><p class="muted">尚无对应词条</p><button class="btn" data-term-create>创建词条</button></div>`);
     document.body.append(card);
     const rectangle = card.getBoundingClientRect();
@@ -63,7 +81,7 @@ export function createTermPopover(options) {
       if (open) {
         const id = open.dataset.termOpen;
         close();
-        options.open(id);
+        options.open(id, section, pane);
       } else if (event.target.closest('[data-term-create]')) {
         close();
         options.create(query, sourceId, bounds);
@@ -90,7 +108,8 @@ export function createTermPopover(options) {
       if (!window.getSelection().isCollapsed || !link.isConnected) {
         return;
       }
-      show('', link.getBoundingClientRect(), null, link.dataset.knowledgeId);
+      const pane = link.closest('#sidePane') ? 'side' : 'main';
+      show('', link.getBoundingClientRect(), null, link.dataset.knowledgeId, link.dataset.knowledgeSection || '', pane);
       trigger = link;
     }, 300);
   }

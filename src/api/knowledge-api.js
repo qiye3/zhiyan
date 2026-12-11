@@ -1,3 +1,4 @@
+import { resolveKnowledgeReference } from '../editor/knowledge-reference.js';
 import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
 import { builtInIcons, summarizePageIcon } from '../workspace/icons.js';
 import { requirePage, directorySiblings, isDirectoryPage, planPageIcon, planPageOrder } from './page-metadata.js';
@@ -236,7 +237,7 @@ export function planMarkdownImports(snapshot, documents, versionFor, editingId, 
   for (const result of results) {
     result.path = pagePath(updated, updated.nodes[result.id]);
     result.unresolved_references = knowledgeReferences(updated.nodes[result.id].body)
-      .filter(reference => !knowledgeIndex.resolve(reference));
+      .filter(reference => !resolveKnowledgeReference(reference, target => knowledgeIndex.resolve(target)).page);
   }
   return { changes, results };
 }

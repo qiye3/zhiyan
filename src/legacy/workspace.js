@@ -1,3 +1,5 @@
+import { findDocumentSection } from '../workspace/sections.js';
+import { parseSectionReference, resolveKnowledgeReference } from '../editor/knowledge-reference.js';
 import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
 import { documentOutline } from '../workspace/outline.js';
 import { createAiWorkspace } from '../ai/panel.js';
@@ -67,7 +69,7 @@ delete persisted.nodes;
 let nodes = loaded?.nodes || initial;
 const knowledgeIndex = createKnowledgeIndex(() => nodes);
 const references = createReferenceIndex(knowledgeReferences, reference => {
-  return knowledgeIndex.resolve(reference)?.id || null;
+  return resolveKnowledgeReference(reference, target => knowledgeIndex.resolve(target)).page?.id || null;
 }, () => knowledgeIndex.resolutionVersion);
 let fav = new Set(persisted.fav || []);
 let homeDiscovery = persisted.dailyDiscovery || null;
@@ -574,6 +576,37 @@ async function go(id, options = {}) {
     scheduleSessionSave();
   }
 }
+async function openKnowledgeLink(id, section = '', pane = 'main') {
+  if (pane === 'side') {
+    if (sidePane.id !== id) {
+      await sidePane.open(id);
+    }
+  } else {
+    await go(id);
+  }
+  const context = readingContext(pane);
+  if (!section || context.id !== id || !context.node) {
+    return;
+  }
+  let body = context.node.body;
+  if (context.editing) {
+    body = pane === 'side' ? sidePane.body : edit.draft;
+  }
+  const heading = findDocumentSection(body, section);
+  if (!heading) {
+    toast('未找到小节：' + parseSectionReference(section).title + '，它可能已被改名或删除。');
+    return;
+  }
+  activePane = pane;
+  if (focusMode) {
+    sideFocusMode = pane === 'side';
+    applyEditorLayout();
+  }
+  jumpOutline(pane, heading.from);
+  workspaceScroll = $('scroll').scrollTop;
+  scheduleSessionSave();
+}
+
 function restoreCompanyPosition() {
   if (current !== 'allstocks' && sub !== 'stocks') {
     restoreCompanyScroll = false;
@@ -2376,8 +2409,8 @@ function renderPage() {
       resolveLink(reference) {
         return knowledgeIndex.resolve(reference);
       },
-      onOpenLink(id) {
-        void go(id);
+      onOpenLink(id, section) {
+        void openKnowledgeLink(id, section).catch(error => toast(String(error)));
       },
     });
     return;
@@ -3912,6 +3945,13 @@ document.addEventListener('click', event => {
     store.openExternal(link.href).catch(error => toast('无法打开链接：'+String(error)));
     return;
   }
+  const knowledgeLink = event.target.closest('[data-knowledge-id][data-knowledge-section]');
+  if (knowledgeLink && (knowledgeLink.dataset.action || !knowledgeLink.closest('.cm-editor'))) {
+    event.preventDefault();
+    void openKnowledgeLink(knowledgeLink.dataset.knowledgeId, knowledgeLink.dataset.knowledgeSection)
+      .catch(error => toast('打开小节失败：' + String(error)));
+    return;
+  }
   const button = event.target.closest('[data-action]');
   if (button && !button.disabled) {
     event.preventDefault();
@@ -4040,8 +4080,15 @@ document.addEventListener('keydown', event => {
   const key = event.key.toLowerCase();
   if (modifier && key === 'j' && !$('modalRoot').children.length) {
     event.preventDefault();
-    ai.ask(captureAiContext());
-    window.getSelection().removeAllRanges();
+    if (event.repeat) {
+      return;
+    }
+    if (ai.opened) {
+      ai.toggle();
+    } else {
+      ai.ask(captureAiContext());
+      window.getSelection().removeAllRanges();
+    }
     return;
   }
   const creationField = ['newTitle', 'termTitle', 'termAliases', 'directoryTitle'].includes(event.target.id);
@@ -4126,8 +4173,8 @@ const termPopover = createTermPopover({
   getPage: get,
   pagePath: id => pathFor(id).slice(0, -1).map(page => page.title).join(' / ') || '资料库',
   pages: all,
-  open(id) {
-    void go(id).catch(error => toast('打开页面失败：' + String(error)));
+  open(id, section, pane) {
+    void openKnowledgeLink(id, section, pane).catch(error => toast('打开页面失败：' + String(error)));
   },
   create: (title, sourceId, bounds) => openTermDialog(null, title, { sourceId, bounds }),
   onVisit: recordTermVisit,
@@ -4186,7 +4233,7 @@ sidePane = createSidePane({ pane: $('sidePane'), divider: $('paneDivider'), work
   saveImage: file => store.saveImage(file),
   onEditorError: error => toast('编辑操作未完成：' + String(error)),
   openFlowchart: editFlowchartDialog,
-  open: id => sidePane.open(id),
+  open: (id, section) => openKnowledgeLink(id, section, 'side'),
   choose: chooseSidePage,
   flush: () => autosave.flush(),
   hydrate: hydrateHistory,

@@ -1,7 +1,7 @@
 import { StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
-import { parseKnowledgeReference } from './knowledge-reference.js';
+import { parseKnowledgeReference, resolveKnowledgeReference, knowledgeReferenceLabel } from './knowledge-reference.js';
 import { renderMarkdown, externalUrl, externalLinkTitle } from './markdown.js';
 import { mathNodeNames, mathIsClosed, mathExpression } from './math-syntax.js';
 import { renderMath } from './math.js';
@@ -95,16 +95,17 @@ class TaskWidget extends WidgetType {
 }
 
 class KnowledgeLinkWidget extends WidgetType {
-  constructor(reference, target, onOpen, highlighted) {
+  constructor(reference, target, onOpen, highlighted, section) {
     super();
     this.reference = reference;
     this.target = target;
+    this.section = section;
     this.onOpen = onOpen;
     this.highlighted = highlighted;
   }
 
   eq(other) {
-    return this.reference === other.reference && this.target?.id === other.target?.id
+    return this.reference === other.reference && this.section === other.section && this.target?.id === other.target?.id
       && this.target?.title === other.target?.title && this.highlighted === other.highlighted;
   }
 
@@ -115,13 +116,16 @@ class KnowledgeLinkWidget extends WidgetType {
     if (this.target) {
       link.dataset.knowledgeId = this.target.id;
     }
-    const { reference, label } = parseKnowledgeReference(this.reference);
-    link.textContent = label || this.target?.title || reference;
+    const parsed = { ...parseKnowledgeReference(this.reference), section: this.section };
+    if (parsed.section) {
+      link.dataset.knowledgeSection = parsed.section;
+    }
+    link.textContent = knowledgeReferenceLabel(parsed, this.target);
     link.title = this.target ? '⌘ 点击打开关联知识；单击继续编辑' : '知识链接未找到：' + this.reference;
     link.addEventListener('mousedown', event => {
       if (this.target && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        this.onOpen(this.target.id);
+        this.onOpen(this.target.id, parsed.section);
       }
     });
     return link;
@@ -368,7 +372,8 @@ function decorateMarkdown(state, resolveLink, onOpenLink, rangeFrom = 0, rangeTo
       while (ancestor && ancestor.name !== 'Highlight') {
         ancestor = ancestor.parent;
       }
-      replace(from, to, new KnowledgeLinkWidget(match[1], resolveLink(parseKnowledgeReference(match[1]).reference), onOpenLink, !!ancestor));
+      const link = resolveKnowledgeReference(match[1], resolveLink);
+      replace(from, to, new KnowledgeLinkWidget(match[1], link.page, onOpenLink, !!ancestor, link.section));
     }
   }
   for (const [from, classes] of lineStyles) {

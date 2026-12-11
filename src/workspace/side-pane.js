@@ -101,8 +101,8 @@ export function createSidePane(elements, options) {
         saveImage: options.saveImage,
         onEditorError: options.onEditorError,
         openFlowchart: options.openFlowchart,
-        onOpenLink(id) {
-          options.open(id).catch(options.onError);
+        onOpenLink(id, section) {
+          options.open(id, section).catch(options.onError);
         },
         onChange(markdown) {
           draft = markdown;
@@ -264,7 +264,7 @@ export function createSidePane(elements, options) {
     if (link) {
       event.preventDefault();
       event.stopPropagation();
-      options.open(link.dataset.action.slice(3)).catch(options.onError);
+      options.open(link.dataset.action.slice(3), link.dataset.knowledgeSection).catch(options.onError);
     }
   });
 
