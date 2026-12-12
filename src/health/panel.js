@@ -1,232 +1,360 @@
-import { categories, rules, scanLibrary, severity } from './scanner.js';
+import { categories, rules, severity } from './scanner.js';
+import { createHealthService } from './service.js';
 
-const pageSize = 30;
-const number = value => value.toLocaleString('zh-CN');
+const views = { open: '全部问题', planned: '待补专题', ignored: '已忽略' };
+const icons = { open: 'grid', planned: 'clock', ignored: 'checkcircle', content: 'file', math: 'sigma', links: 'link', terms: 'dictionary' };
 
 export function createHealthPanel(host) {
-  const { escape, element } = host;
-  let report = null;
-  let active = null;
-  let message = '';
-  let filters = {};
-  let offset = 0;
+  const { escape, icon, element } = host;
+  const service = createHealthService(host, render);
+  let view = 'open';
+  let category = '';
+  let rule = '';
+  let level = '';
+  let query = '';
+  let limit = 40;
+  let selecting = false;
+  let saving = false;
+  let showFilters = false;
+  const selected = new Set();
 
-  function view() {
-    let button = report ? '重新扫描' : '开始扫描';
-    if (active) {
-      button = '取消扫描';
-    }
-    return `<div class="health-head">
-      <button class="plain" data-action="sub:overview">‹ 设置与数据</button>
-      <div class="row"><h1>知识库健康检查</h1><span class="spacer"></span>
-      <button class="btn ${active ? '' : 'primary'}" data-health="scan">${button}</button></div>
-      <div class="health-status" role="status">${escape(message || summary())}</div>
-      ${active ? `<progress value="${active.done}" max="${active.total || 1}" aria-label="扫描进度"></progress>` : ''}
-    </div>${report ? dashboard() : introduction()}`;
+  function current() {
+    return service.items().filter(item => item.state === view && (!category || item.category === category));
   }
 
-  function summary() {
-    if (active) {
-      return '正在检查 ' + number(active.done) + ' / ' + number(active.total) + ' 页';
+  function matches() {
+    const needle = query.trim().toLowerCase();
+    const items = current().filter(item => (!level || item.level === level) && (!rule || item.rule === rule)
+      && (!needle || [item.title, host.path(item.id), item.label, item.detail, item.excerpt].join(' ').toLowerCase().includes(needle)));
+    if (view === 'planned') {
+      items.sort((left, right) => left.detail.localeCompare(right.detail));
     }
-    if (!report) {
-      return '在本机只读检查全部有效页面，不修改笔记，不调用 AI。';
+    return items;
+  }
+
+  function tree() {
+    const items = service.items();
+    function folder(key, name) {
+      const group = Object.hasOwn(categories, key);
+      const subset = items.filter(item => group ? item.state === 'open' && item.category === key : item.state === key);
+      const count = key === 'planned' ? new Set(subset.map(item => item.detail)).size : subset.length;
+      const active = key === (category || view);
+      return `<button class="collection-folder ${active ? 'active' : ''}" data-action="healthView:${key}" ${service.status().time ? '' : 'disabled'}>
+        ${icon(icons[key])}<span>${name}</span><small>${count || ''}</small></button>`;
     }
-    return report.time.toLocaleString('zh-CN') + '　检查 ' + number(report.total)
-      + ' 页，涉及 ' + number(report.affected) + ' 页。结果保留至本次应用退出。';
+    return `<div class="tree-head"><strong>知识库检查</strong><span class="spacer"></span>
+      <button class="icon-btn" title="返回设置" aria-label="返回设置" data-action="sub:overview">${icon('settings')}</button></div>
+      <div class="tree-list collection-folders health-folders" id="treeList">
+        ${folder('open', views.open)}
+        <div class="collection-folder-heading">问题分类</div>
+        ${Object.entries(categories).map(([key, name]) => folder(key, name)).join('')}
+        <div class="collection-folder-heading">已整理</div>
+        ${folder('planned', views.planned)}${folder('ignored', views.ignored)}
+      </div>`;
+  }
+
+  function statusText() {
+    const status = service.status();
+    if (status.state === 'running') {
+      return '正在检查 ' + status.completed.toLocaleString() + ' / ' + status.total.toLocaleString() + ' 页';
+    }
+    if (status.message || !status.time) {
+      return status.message;
+    }
+    const time = new Date(status.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    return time + ' 检查 · ' + status.total.toLocaleString() + ' 页';
+  }
+
+  function control(action, label, symbol, extra = '') {
+    return `<button class="icon-btn" data-health="${action}" aria-label="${label}" title="${label}" ${extra}>${icon(symbol)}</button>`;
+  }
+
+  function tabs(key, choices, selectedKey) {
+    return Object.entries(choices).map(([value, label]) =>
+      `<button data-health="${key}" data-value="${value}" aria-pressed="${value === selectedKey}">${label}</button>`).join('');
+  }
+
+  function toolbar() {
+    const items = current();
+    if (level && !items.some(item => item.level === level)) {
+      level = '';
+    }
+    const visibleRules = [...new Set(items.filter(item => !level || item.level === level).map(item => item.rule))];
+    const choices = Object.fromEntries(visibleRules.map(key => [key, rules[key][2]]));
+    const filters = { '': '全部' };
+    for (const [key, name] of Object.entries(severity)) {
+      const count = items.filter(item => item.level === key).length;
+      if (count) {
+        filters[key] = name + ' ' + count;
+      }
+    }
+    const title = category ? categories[category] : views[view];
+    if (rule && !visibleRules.includes(rule)) {
+      rule = '';
+    }
+    return `<div class="page-head"><h1>${title}</h1>
+        <small class="health-status">${escape(statusText())}</small>
+        ${view === 'open' ? control('filters', '筛选问题类型', 'filter', 'aria-pressed="' + showFilters + '"') : ''}
+        ${control('bulk', selecting ? '退出批量管理' : '批量管理', selecting ? 'x' : 'checkcircle')}
+        ${control('scan', service.status().state === 'running' ? '取消扫描' : '重新扫描',
+          service.status().state === 'running' ? 'x' : 'history')}</div>
+      <div class="dictionary-controls">
+        <div class="dictionary-search"><input class="input" type="search" data-filter="text" aria-label="筛选问题" placeholder="搜索页面、目录或问题" value="${escape(query)}"></div>
+        ${host.hidden() ? `<div class="dictionary-domain-row">${tabs('view', { open: views.open, ...categories, planned: views.planned, ignored: views.ignored }, category || view)}</div>` : ''}
+        ${view === 'open' && (showFilters || rule) ? `<div class="dictionary-domain-row">${tabs('rule', { '': '全部类型', ...choices }, rule)}</div>` : ''}
+        <div class="dictionary-toolbar health-toolbar">
+          <div class="dictionary-views">${view === 'open' ? tabs('level', filters, level) : ''}</div>
+          <small id="healthCount">${matches().length} 项</small>
+        </div>
+        ${selecting ? '<div id="healthSelection"></div>' : ''}
+      </div><div id="healthList">${list()}</div>`;
   }
 
   function introduction() {
+    const running = service.status().state === 'running';
     const descriptions = {
-      content: '空白文章、重复段落、占位文字、疑似截断和未闭合的代码块',
-      math: '正文与词条简释中的公式定界符和 KaTeX 解析错误',
-      links: '失效页面、小节、回收站引用、歧义链接和手动关联',
-      terms: '缺失的简释与领域、同名词条和多义别名',
+      content: '空白文章、段落重复与疑似截断',
+      math: '定界符与公式语法',
+      links: '页面、小节与手动关联',
+      terms: '简释、领域与别名',
     };
-    const rows = Object.entries(descriptions).map(([key, text]) =>
-      `<div class="list-row"><strong>${categories[key]}</strong><span>${text}</span></div>`);
-    return `<section class="panel health-intro">${rows.join('')}</section>`;
+    return `<div class="page-head"><h1>知识库检查</h1>
+        <button class="btn primary" data-health="scan">${icon(running ? 'x' : 'search')}${running ? '取消扫描' : '开始扫描'}</button></div>
+      <div class="health-status" role="status">${escape(statusText()) || '在本机检查有效页面，不修改笔记。'}</div>
+      ${running ? '<progress aria-label="扫描进度"></progress>' : ''}
+      <section class="section"><h2>检查范围</h2><div class="panel">
+      ${Object.entries(categories).map(([key, name]) => `<div class="list-row">${icon(icons[key])}
+        <span class="spacer">${name}</span><span class="muted">${descriptions[key]}</span></div>`).join('')}
+      </div></section>`;
   }
 
-  function select(key, title, options) {
-    const items = Object.entries(options).map(([value, label]) =>
-      `<option value="${escape(value)}" ${filters[key] === value ? 'selected' : ''}>${escape(label)}</option>`);
-    return `<select aria-label="${title}" data-filter="${key}"><option value="">${title}</option>${items.join('')}</select>`;
-  }
-
-  function dashboard() {
-    const counts = { all: report.issues.length, error: 0, review: 0, tip: 0 };
-    const targets = new Map();
-    const types = new Set();
-    for (const issue of report.issues) {
-      counts[issue.level] += 1;
-      if (!filters.category || filters.category === issue.category) {
-        types.add(issue.rule);
-      }
-      if (issue.rule === 'missing') {
-        targets.set(issue.detail, (targets.get(issue.detail) || 0) + 1);
-      }
-    }
-    const levels = Object.entries({ all: '全部问题', ...severity }).map(([key, title]) =>
-      `<button data-health="level" data-value="${key}" aria-pressed="${(filters.level || 'all') === key}">
-        <span>${title}</span><strong>${number(counts[key])}</strong></button>`);
-    const typesByKey = Object.fromEntries([...types].map(key => [key, rules[key][2]]));
-    const sorted = [...targets].sort((left, right) => right[1] - left[1]);
-    const byTarget = Object.fromEntries(sorted.map(([name, count]) => [name, name + ' (' + count + ')']));
-    const showTargets = targets.size && (!filters.level || filters.level === 'error') && (!filters.category || filters.category === 'links')
-      && (!filters.rule || filters.rule === 'missing');
-    return `<div class="health-levels">${levels.join('')}</div>
-      <div class="health-tools">
-        ${select('category', '全部类别', categories)}
-        ${select('rule', '全部问题类型', typesByKey)}
-        ${showTargets ? select('target', '失效目标 · ' + targets.size, byTarget) : ''}
-        <input class="input" type="search" data-filter="text" aria-label="筛选问题" placeholder="标题、领域或问题内容" value="${escape(filters.text || '')}">
-        <button class="plain" data-health="reset">重置</button>
+  function row(item) {
+    const location = item.field + (item.line ? ' · 第 ' + item.line + ' 行' : '');
+    const path = host.path(item.id);
+    const id = item.issue_id;
+    const checked = selected.has(id);
+    const label = item.state === 'planned' ? '待补专题' : item.label;
+    return `<div class="health-entry">
+      <div class="collection-row">
+        ${selecting ? `<input type="checkbox" data-health="pick" data-id="${id}" aria-label="选择 ${escape(item.title)}" ${checked ? 'checked' : ''}>` : ''}
+        <button class="list-row health-row" data-health="${selecting ? 'pick' : 'open'}" data-id="${id}">
+          ${icon(icons[item.category])}
+          <span class="spacer"><strong class="truncate">${escape(item.title)}</strong>
+          <span class="meta truncate">${escape(path)} · ${location}</span></span>
+          <span class="health-label">${label}</span>
+        </button>
+        ${control('details', '查看详情', 'down', 'aria-expanded="false"')}
       </div>
-      <div id="healthList">${results()}</div>`;
+      <div class="health-detail" hidden>
+        <div>${escape(item.detail)}</div>
+        ${item.excerpt ? `<p>${escape(item.excerpt)}</p>` : ''}
+        <div class="row"><button class="plain" data-health="open" data-id="${id}">${icon('arrow')}定位原文</button>
+        ${item.rule === 'missing' && view === 'open' ? `<button class="plain" data-health="target" data-id="${id}">同一目标</button>` : ''}
+        <button class="plain" data-health="single" data-id="${id}">${view === 'open' ? '忽略' : view === 'planned' ? '恢复整个专题' : '恢复'}</button></div>
+      </div></div>`;
   }
 
-  function row(issue) {
-    const location = issue.field + (issue.line ? ' · 第 ' + issue.line + ' 行' : '');
-    return `<button class="health-row" data-health="open" data-index="${issue.index}">
-      <span class="health-badge ${issue.level}">${severity[issue.level]}</span>
-      <span class="health-main"><strong>${escape(issue.title)}</strong>
-        <span class="health-path">${escape(issue.path)} · ${location}</span>
-        <span><b>${issue.label}</b>　${escape(issue.detail)}</span>
-        ${issue.excerpt ? `<span class="health-excerpt">${escape(issue.excerpt)}</span>` : ''}
-      </span><span aria-hidden="true">›</span></button>`;
-  }
-
-  function results() {
-    const query = filters.text?.trim().toLowerCase();
-    const matches = report.issues.filter(issue =>
-      (!filters.level || filters.level === issue.level)
-      && (!filters.category || filters.category === issue.category)
-      && (!filters.rule || filters.rule === issue.rule)
-      && (!filters.target || (issue.rule === 'missing' && issue.detail === filters.target))
-      && (!query || issue.search.includes(query)));
-    if (!matches.length) {
-      return `<div class="empty">${report.issues.length ? '当前筛选下没有问题' : '未发现上述类型的问题'}</div>`;
+  function list() {
+    const items = matches();
+    if (!items.length) {
+      return '<div class="empty">暂无匹配项</div>';
     }
-    const end = Math.min(matches.length, offset + pageSize);
-    return `<div class="row health-count"><span>第 ${offset + 1}–${end} 项，共 ${number(matches.length)} 项</span>
-      <span class="spacer"></span>
-      <button class="plain" data-health="prev" ${offset ? '' : 'disabled'}>上一页</button>
-      <button class="plain" data-health="next" ${end === matches.length ? 'disabled' : ''}>下一页</button></div>
-      <div class="panel">${matches.slice(offset, end).map(row).join('')}</div>`;
-  }
-
-  function refresh() {
-    const root = element();
-    if (root) {
-      root.innerHTML = view();
-    }
-  }
-
-  function stop(reason) {
-    active?.controller.abort();
-    active = null;
-    message = reason;
-    refresh();
-  }
-
-  async function start() {
-    const pages = host.pages();
-    const controller = new AbortController();
-    active = { controller, done: 0, total: pages.length };
-    message = '';
-    refresh();
-    try {
-      const result = await scanLibrary({
-        pages, get: host.get, resolve: host.resolve, signal: controller.signal,
-        progress(done) {
-          active.done = done;
-          const root = element();
-          if (root) {
-            root.querySelector('progress').value = done;
-            root.querySelector('.health-status').textContent = summary();
-          }
-        },
-      });
-      if (!result || controller.signal.aborted) {
-        return;
+    if (view === 'planned' && !selecting) {
+      const topics = new Map();
+      for (const item of items) {
+        if (!topics.has(item.detail)) {
+          topics.set(item.detail, []);
+        }
+        topics.get(item.detail).push(item);
       }
-      result.issues.forEach((issue, index) => {
-        issue.index = index;
-        issue.path = host.path(issue.id);
-        issue.search = [issue.title, issue.path, issue.label, issue.detail, issue.excerpt].join(' ').toLowerCase();
-      });
-      report = result;
-      filters = {};
-      offset = 0;
-      active = null;
-      refresh();
-    } catch (error) {
-      stop('扫描未完成，请重试。' + String(error));
+      return Array.from(topics, ([target, entries]) => `<details class="health-topic">
+        <summary><span>${escape(target)}</span><small>${entries.length} 处引用</small></summary>
+        ${entries.map(row).join('')}</details>`).join('');
     }
+    let html = '';
+    let last = '';
+    for (const item of items.slice(0, limit)) {
+      if (item.level !== last && !level && view !== 'planned') {
+        html += `<div class="collection-folder-heading health-group">${severity[item.level]}</div>`;
+        last = item.level;
+      }
+      html += row(item);
+    }
+    if (items.length > limit) {
+      html += '<button class="plain" data-health="more">显示更多结果</button>';
+    }
+    return html;
+  }
+
+  function selectionBar() {
+    const controls = element()?.querySelector('#healthSelection');
+    if (!controls) {
+      return;
+    }
+    const items = matches();
+    const chosen = items.filter(item => selected.has(item.issue_id));
+    const canPlan = chosen.length && chosen.every(item => item.rule === 'missing');
+    const action = view === 'open' ? 'ignore' : 'restore';
+    controls.innerHTML = `<span class="muted">已选 ${chosen.length} 项</span>
+      <button class="plain" data-health="all">${chosen.length === items.length ? '取消全选' : '全选筛选结果'}</button>
+      ${canPlan && view === 'open' ? '<button class="plain" data-health="plan">按目标标记为待补专题</button>' : ''}
+      <button class="plain" data-health="${action}" ${chosen.length ? '' : 'disabled'}>${view === 'open' ? '忽略' : view === 'planned' ? '恢复整个专题' : '恢复'}</button>`;
+  }
+
+  function content() {
+    const status = service.status();
+    const ready = status.state === 'complete' || (status.state === 'running' && service.items().length > 0);
+    return ready ? toolbar() : introduction();
+  }
+
+  function render(mode) {
+    const root = element();
+    if (mode === 'progress') {
+      if (root) {
+        root.querySelector('.health-status').textContent = statusText();
+        const progress = root.querySelector('progress');
+        if (progress) {
+          const status = service.status();
+          progress.max = status.total;
+          progress.value = status.completed;
+        }
+      }
+      return;
+    }
+    if (mode !== 'view') {
+      selected.clear();
+      selecting = false;
+    }
+    if (root) {
+      root.innerHTML = content();
+      selectionBar();
+      host.refreshTree();
+    }
+  }
+
+  function choose(key) {
+    category = Object.hasOwn(categories, key) ? key : '';
+    view = category ? 'open' : key;
+    level = '';
+    rule = '';
+    query = '';
+    limit = 40;
+    render();
+    host.top();
+  }
+
+  async function save(items, action) {
+    saving = true;
+    try {
+      await service.update(items, action);
+    } catch (error) {
+      host.toast('设置未保存：' + String(error));
+    } finally {
+      saving = false;
+    }
+  }
+
+  function handle(button) {
+    const { health, value, id } = button.dataset;
+    const item = id && service.items().find(entry => entry.issue_id === id);
+    if (saving) {
+      return;
+    }
+    if (health === 'scan') {
+      if (service.status().state === 'running') {
+        service.cancel();
+      } else {
+        void service.start();
+      }
+      return;
+    }
+    if (health === 'open') {
+      host.open(item);
+      return;
+    }
+    if (health === 'details') {
+      const detail = button.closest('.health-entry').querySelector('.health-detail');
+      detail.hidden = !detail.hidden;
+      button.setAttribute('aria-expanded', String(!detail.hidden));
+      return;
+    }
+    if (health === 'view') {
+      choose(value);
+      return;
+    }
+    if (health === 'more') {
+      limit += 40;
+    } else if (health === 'pick') {
+      if (selected.has(id)) {
+        selected.delete(id);
+      } else {
+        selected.add(id);
+      }
+      button.closest('.collection-row').querySelector('input').checked = selected.has(id);
+      selectionBar();
+      return;
+    } else if (health === 'all') {
+      const items = matches();
+      const clear = items.length === selected.size;
+      selected.clear();
+      if (!clear) {
+        items.forEach(entry => selected.add(entry.issue_id));
+      }
+    } else if (health === 'bulk') {
+      selecting = !selecting;
+      selected.clear();
+    } else if (health === 'single') {
+      void save([item], view === 'open' ? 'ignore' : 'restore');
+      return;
+    } else if (['plan', 'ignore', 'restore'].includes(health)) {
+      void save(matches().filter(entry => selected.has(entry.issue_id)), health);
+      return;
+    } else {
+      if (health === 'filters') {
+        showFilters = !showFilters;
+        rule = '';
+      } else if (health === 'level') {
+        level = value;
+        rule = '';
+      } else if (health === 'rule') {
+        rule = value;
+      } else if (health === 'target') {
+        query = item.detail;
+      }
+      selected.clear();
+      limit = 40;
+      host.top();
+    }
+    render('view');
   }
 
   function mount() {
     const root = element();
     root.oninput = event => {
       if (event.target.dataset.filter === 'text') {
-        filters.text = event.target.value;
-        offset = 0;
-        root.querySelector('#healthList').innerHTML = results();
+        query = event.target.value;
+        selected.clear();
+        limit = 40;
+        root.querySelector('#healthList').innerHTML = list();
+        root.querySelector('#healthCount').textContent = matches().length + ' 项';
+        selectionBar();
+        host.top();
       }
-    };
-    root.onchange = event => {
-      const key = event.target.dataset.filter;
-      if (!key || key === 'text') {
-        return;
-      }
-      filters[key] = event.target.value;
-      if (key === 'category') {
-        filters.rule = '';
-      }
-      if (key !== 'target') {
-        filters.target = '';
-      }
-      offset = 0;
-      refresh();
     };
     root.onclick = event => {
       const button = event.target.closest('[data-health]');
-      if (!button) {
-        return;
+      if (button) {
+        handle(button);
       }
-      const action = button.dataset.health;
-      if (action === 'scan') {
-        if (active) {
-          stop(report ? '已取消，仍显示上一次完整结果。' : '已取消扫描。');
-        } else {
-          void start();
-        }
-        return;
-      }
-      if (action === 'open') {
-        host.open(report.issues[Number(button.dataset.index)]);
-        return;
-      }
-      if (action === 'next' || action === 'prev') {
-        offset += action === 'next' ? pageSize : -pageSize;
-      } else {
-        offset = 0;
-        filters = action === 'level' && button.dataset.value !== 'all' ? { level: button.dataset.value } : {};
-      }
-      refresh();
     };
+    selectionBar();
   }
 
   return {
-    mount,
-    html: () => `<section id="healthCenter">${view()}</section>`,
-    invalidate(ids) {
-      if ((!report && !active) || ids?.length === 0) {
-        return;
-      }
-      report = null;
-      stop('知识库已更新，请重新扫描。');
-    },
+    mount, tree, choose,
+    html: () => `<section id="healthCenter">${content()}</section>`,
+    invalidate: service.invalidate,
+    api: service.api,
+    restore: service.restore,
   };
 }

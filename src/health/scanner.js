@@ -1,4 +1,4 @@
-import { resolveKnowledgeReference, parseSectionReference } from '../editor/knowledge-reference.js';
+import { resolveKnowledgeReference, parseSectionReference, knowledgeReferenceTarget } from '../editor/knowledge-reference.js';
 import { documentSections } from '../workspace/sections.js';
 import { isTerm, normalizeTerm, termAliases } from '../workspace/terms.js';
 import { checkText } from './content.js';
@@ -99,7 +99,18 @@ function checkTarget(target, page, index, report, offset) {
   }
 }
 
-function inspectPage(page, index, issues) {
+function pageKeys(page) {
+  const names = [page.id, page.title];
+  if (isTerm(page)) {
+    names.push(...termAliases(page));
+  }
+  return names.map(normalizeTerm);
+}
+
+function inspectPage(page, index) {
+  const keys = pageKeys(page);
+  const dependencies = new Set(keys);
+  const issues = [];
   function reporter(field, text) {
     return (rule, offset, detail) => {
       const [category, level, label] = rules[rule];
@@ -112,6 +123,9 @@ function inspectPage(page, index, issues) {
     };
   }
   function checkLink(target, offset, report) {
+    const name = knowledgeReferenceTarget(target);
+    dependencies.add(normalizeTerm(name));
+    dependencies.add(normalizeTerm(name.split('#')[0]));
     checkTarget(target, page, index, report, offset);
   }
   const report = reporter('正文', page.body);
@@ -126,6 +140,7 @@ function inspectPage(page, index, issues) {
   }
   const relation = reporter('手动关联', '');
   for (const id of page.relations) {
+    dependencies.add(normalizeTerm(id));
     const target = index.get(id);
     if (!target || target.deleted) {
       relation(target ? 'deleted' : 'missing', 0, target?.title || id);
@@ -133,22 +148,61 @@ function inspectPage(page, index, issues) {
       relation('self', 0, '手动关联指向当前页面');
     }
   }
+  return { keys, dependencies, issues, parent: page.parent };
+}
+
+// 使用变更前后的名称，覆盖改名、别名消歧和已删除目标。父页可能随子页移动变成空页。
+function affectedKeys(changed, previous, get) {
+  const names = new Set();
+  for (const id of changed) {
+    const before = previous.get(id);
+    const after = get(id);
+    for (const key of before?.keys || []) {
+      names.add(key);
+    }
+    if (after && !after.deleted) {
+      for (const key of pageKeys(after)) {
+        names.add(key);
+      }
+    }
+    for (const parent of [before?.parent, after?.parent]) {
+      if (parent) {
+        names.add(normalizeTerm(parent));
+      }
+    }
+  }
+  return names;
+}
+
+export function checkPage(page, { pages, get, resolve }) {
+  return inspectPage(page, { ...indexNames(pages), get, resolve, sections: new Map() }).issues;
 }
 
 // 只读访问当前页面。编辑、导入或整库恢复时由工作区取消，避免发布混合版本的报告。
-export async function scanLibrary({ pages, get, resolve, signal, progress }) {
+export async function scanLibrary({ pages, get, resolve, signal, progress, previous, changed }) {
   if (signal.aborted) {
     return null;
   }
   const index = { ...indexNames(pages), get, resolve, sections: new Map() };
   const issues = [];
+  const cache = new Map();
+  const keys = previous && changed ? affectedKeys(changed, previous, get) : null;
+  let checked = 0;
   let completed = 0;
   let started = performance.now();
   for (const page of pages) {
     if (signal.aborted) {
       return null;
     }
-    inspectPage(page, index, issues);
+    let entry = previous?.get(page.id);
+    if (!keys || !entry || changed.has(page.id) || [...entry.dependencies].some(key => keys.has(key))) {
+      entry = inspectPage(page, index);
+      checked += 1;
+    }
+    cache.set(page.id, entry);
+    for (const issue of entry.issues) {
+      issues.push(issue);
+    }
     completed += 1;
     if (performance.now() - started >= 10) {
       progress(completed);
@@ -161,5 +215,5 @@ export async function scanLibrary({ pages, get, resolve, signal, progress }) {
   }
   const order = { error: 0, review: 1, tip: 2 };
   issues.sort((left, right) => order[left.level] - order[right.level]);
-  return { issues, total: pages.length, time: new Date(), affected: new Set(issues.map(issue => issue.id)).size };
+  return { issues, cache, checked, total: pages.length, time: new Date(), affected: new Set(issues.map(issue => issue.id)).size };
 }

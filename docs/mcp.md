@@ -244,3 +244,12 @@ MCP stdio 服务支持 `initialize`、`ping`、`tools/list`、`tools/call`，支
 预览后设 `dry_run: false` 提交，支持 `backup: false` 复用本轮已有备份。重复、遗漏、跨目录、回收、编辑中、版本过期或备份期间同级集合变化，整次请求均拒绝；不会先保存其中一部分。写入结果返回各页的新 `version` 和 `sort_order`，界面立即同步，重启后保留。顺序未变化时不写入、不备份。
 
 更新知研后，重新连接 MCP 客户端以刷新工具列表；连接脚本路径保持不变。
+
+## 知识库健康检查
+
+- 调用 `scan_library` 启动全库扫描，使用 `get_scan_status` 查询进度。状态为 idle、running、complete 或 stale。已有扫描运行时返回其进度。
+- 完成后用 `list_health_issues` 读取结果。state 默认为 open，可选 planned 或 ignored。可按 category（content、math、links、terms）、level（error、review、tip）及 page_id 筛选。offset 从 0 开始，limit 默认 30，最大 100，next_offset 为空表示结束。
+- 用 `get_health_issue` 传入 issue_id 获取详情。报告刷新或分类调整后请重新获取 ID。
+- `check_page` 按 page_id 独立检查单页。`recheck_issues` 复查上次有问题的页及受更改影响的页，没有报告时执行全库扫描。
+
+以上操作与检查中心共享本次会话的扫描结果，不写入正文或分类。编辑后会自动增量复查，重启后需重新扫描。

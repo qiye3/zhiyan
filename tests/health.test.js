@@ -60,3 +60,29 @@ test('只提示占位句，忽略有说明的省略和合法反斜杠公式', as
   const result = await scan([page('x', '此处省略了常数。\\(a^2\\)\n\n此处省略\n\n未闭合 \\(x')]);
   assert.deepEqual(result.issues.map(issue => issue.rule).sort(), ['inlineOpen', 'placeholder']);
 });
+
+test('按依赖复查目标新建、改名、删除、别名与小节变化，无关页复用上次结果', async () => {
+  const nodes = { a: page('a', '[[b#标题]] [[别名]]'), c: page('c', '正文') };
+  const index = createKnowledgeIndex(() => nodes);
+  let previous;
+  async function run() {
+    index.invalidate(['b']);
+    const report = await scanLibrary({
+      pages: index.pages(), get: id => nodes[id], resolve: name => index.resolve(name),
+      signal: new AbortController().signal, progress() {}, previous, changed: new Set(['b']),
+    });
+    if (previous) {
+      assert.equal(report.cache.get('c'), previous.get('c'));
+    }
+    previous = report.cache;
+    return report.issues.filter(issue => issue.id === 'a').map(issue => issue.rule);
+  }
+  assert.deepEqual(await run(), ['missing', 'missing']);
+  nodes.b = page('b', '# 标题', { props: { term_entry: '1', term_aliases: '别名' } });
+  assert.deepEqual(await run(), []);
+  nodes.b.body = '# 新标题';
+  nodes.b.props.term_aliases = '';
+  assert.deepEqual(await run(), ['section', 'missing']);
+  delete nodes.b;
+  assert.deepEqual(await run(), ['missing', 'missing']);
+});

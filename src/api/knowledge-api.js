@@ -1,3 +1,4 @@
+import { healthTools } from '../health/service.js';
 import { resolveKnowledgeReference } from '../editor/knowledge-reference.js';
 import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
 import { builtInIcons, summarizePageIcon } from '../workspace/icons.js';
@@ -283,6 +284,9 @@ export function createKnowledgeApi(runtime) {
       throw new Error('backup 必须是布尔值');
     }
     await runtime.flush();
+    if (healthTools.has(tool)) {
+      return runtime.health(tool, arguments_);
+    }
     const snapshot = runtime.snapshot();
     if (tool === 'search_pages') {
       return searchKnowledgePages(snapshot, arguments_, runtime.versionFor);

@@ -166,7 +166,25 @@ const $ = id => document.getElementById(id);
 const all = () => knowledgeIndex.pages();
 const get = id => nodes[id];
 const children = id => knowledgeIndex.children(id);
+let healthTreeHidden = false;
 const healthPanel = createHealthPanel({
+  icon: I,
+  toast,
+  hidden: () => healthTreeHidden,
+  refreshTree: renderTree,
+  top: () => { $('scroll').scrollTop = 0; },
+  nodes: () => nodes,
+  preferences: persisted.healthPreferences,
+  async save(preferences) {
+    const previous = persisted.healthPreferences;
+    persisted.healthPreferences = preferences;
+    try {
+      await persist([]);
+    } catch (error) {
+      persisted.healthPreferences = previous;
+      throw error;
+    }
+  },
   escape: E,
   element: () => $('healthCenter'),
   pages: all,
@@ -310,6 +328,7 @@ async function restoreWorkspace(data, databaseToken = null) {
     persisted = { ...restoredData };
     delete persisted.nodes;
     nodes = restoredData.nodes;
+    healthPanel.restore(persisted.healthPreferences);
     fav = new Set(data.fav);
     collections.restore(data);
     homeDiscovery = data.dailyDiscovery || null;
@@ -683,7 +702,13 @@ function panelToggle(icon,action,label,control,visible,shortcut){return ib(icon,
 function dictionaryNavigation() {
   return current === 'dictionary' || termNavigationSection(get(current), termSections[current]) === 'dictionary';
 }
+function healthVisible() {
+  return current === 'settings' && sub === 'health';
+}
 function isTreeHidden() {
+  if (healthVisible()) {
+    return healthTreeHidden;
+  }
   if (locatedTreePage) {
     return false;
   }
@@ -903,6 +928,9 @@ function companyNavigation() {
     ${groups}${custom.length ? '<div class="company-nav-label">自建分类</div>'+custom.map(node => industryTreeRow(node,0)).join('') : ''}`;
 }
 function treeViewLocation() {
+  if (healthVisible()) {
+    return { kind: 'health', root: null };
+  }
   const located = get(locatedTreePage);
   if (!located && current === 'favorites') {
     return { kind: 'favorites', root: null };
@@ -930,6 +958,10 @@ function renderTreeContents(location) {
   $('tree').classList.toggle('hide', isTreeHidden());
   if (isTreeHidden()) {
     $('tree').replaceChildren();
+    return;
+  }
+  if (location.kind === 'health') {
+    $('tree').innerHTML = healthPanel.tree();
     return;
   }
   if (location.kind === 'favorites') {
@@ -2361,7 +2393,7 @@ function renderSettings() {
   if (sub === 'health') {
     return healthPanel.html();
   }
-  const health = settingsRow('知识库健康检查', '检查正文、公式、链接和词典', btn('打开检查中心', 'sub:health', 'search'));
+  const health = settingsRow('知识库健康检查', '正文、公式、链接与词典', btn('打开检查中心', 'sub:health', 'checkcircle'));
   const appearance = settingsRow('外观','纯黑模式和主题色',btn(dark ? '切换浅色' : '切换深色','themeToggle',dark ? 'sun' : 'moon')) + themeSettings() + highlightSettings();
   const zoom = settingsRow('界面缩放', '', zoomControls());
   const tabs = settingsRow('<label for="tabLimit">标签页上限</label>','',`<input class="input tab-limit-input" id="tabLimit" type="number" min="1" step="1" value="${tabLimit}" aria-label="最大打开标签页数量">`);
@@ -3516,7 +3548,17 @@ case 'module':
   await chooseModule(arg);
   break;
 case 'toggleNav':navHidden=!navHidden;renderNav();syncPanelControls();scheduleSessionSave();break;
+case 'healthView':
+  healthPanel.choose(arg);
+  break;
 case 'toggleTree': {
+  if (healthVisible()) {
+    healthTreeHidden = !healthTreeHidden;
+    renderTree();
+    renderPage();
+    syncPanelControls();
+    break;
+  }
   const hidden = !isTreeHidden();
   locatedTreePage = null;
   if (current === 'favorites') {
@@ -3603,6 +3645,10 @@ case 'sub':
     await hydrateHistory(current);
   }
   sub = arg;
+  if (current === 'settings') {
+    renderTree();
+    syncPanelControls();
+  }
   if (arg === 'stocks') {
     stockFilter = { q:'', industry:'all', status:'all' };
     stockPage = 0;
@@ -4505,6 +4551,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') autosave.flush().catch(() => {});
 });
 const knowledgeApi = createKnowledgeApi({
+  health: healthPanel.api,
   snapshot: state,
   versionFor: identifier => store.nodeVersion(identifier),
   editingId: () => edit ? current : sidePane.editingId,
