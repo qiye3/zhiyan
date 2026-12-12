@@ -1,4 +1,4 @@
-import { isTerm, normalizeTerm, termAliases } from './terms.js';
+import { isTerm, normalizeTerm, termAliases, termMatcher } from './terms.js';
 import { dictionaryGroups } from './dictionary-index.js';
 import { createDictionaryDomains } from './dictionary-domains.js';
 
@@ -94,19 +94,6 @@ export function createDictionaryModel(getNodes) {
     return orderedPages;
   }
 
-  function matchRank(entry, needle) {
-    if (entry.names.includes(needle)) {
-      return 0;
-    }
-    if (entry.names.some(name => name.includes(needle))) {
-      return 1;
-    }
-    if (entry.text === null) {
-      entry.text = normalizeTerm(entry.definition + ' ' + entry.body);
-    }
-    return entry.text.includes(needle) ? 2 : -1;
-  }
-
   return {
     invalidate(identifiers) {
       if (identifiers === undefined) {
@@ -120,24 +107,24 @@ export function createDictionaryModel(getNodes) {
     domains: domainIndex,
     search(query, domain = '') {
       const ordered = pages();
-      const needle = normalizeTerm(query);
-      if (searchCache?.query === needle && searchCache.domain === domain) {
+      if (searchCache?.query === query && searchCache.domain === domain) {
         return searchCache.pages;
       }
       const domainLookup = domain ? domainIndex() : null;
       const selected = domainLookup ? ordered.filter(page => domainLookup.contains(entries.get(page.id).domain, domain)) : ordered;
       let result = selected;
-      if (needle) {
+      if (query.trim()) {
+        const matchRank = termMatcher(query);
         const ranks = [[], [], []];
         for (const page of selected) {
-          const rank = matchRank(entries.get(page.id), needle);
+          const rank = matchRank(entries.get(page.id));
           if (rank >= 0) {
             ranks[rank].push(page);
           }
         }
         result = ranks.flat();
       }
-      searchCache = { query: needle, domain, pages: result };
+      searchCache = { query, domain, pages: result };
       return result;
     },
     groups(pages) {

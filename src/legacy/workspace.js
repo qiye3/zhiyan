@@ -69,9 +69,9 @@ const hasLoadedWorkspace = !!loaded?.nodes;
 let persisted = { ...loaded };
 delete persisted.nodes;
 let nodes = loaded?.nodes || initial;
-const pageSearch = createPageSearch(() => nodes);
 const knowledgeIndex = createKnowledgeIndex(() => nodes);
 const dictionaryModel = createDictionaryModel(() => nodes);
+const pageSearch = createPageSearch(() => nodes, dictionaryModel.domains);
 const references = createReferenceIndex(knowledgeReferences, reference => {
   return resolveKnowledgeReference(reference, target => knowledgeIndex.resolve(target)).page?.id || null;
 }, () => knowledgeIndex.resolutionVersion);
@@ -583,7 +583,7 @@ async function go(id, options = {}) {
   restoreCompanyPosition();
   await persist([]).catch(() => {});
   if (options.query && current === id && searchRequest === searchNavigation && !homeVisible) {
-    highlightSearch(options.query, options.searchField);
+    highlightSearch(options.query, options.searchField, options.sourcePosition);
     workspaceScroll = $('scroll').scrollTop;
     scheduleSessionSave();
   }
@@ -2663,12 +2663,16 @@ let searchRoot = null;
 let searchLocal = false;
 let searchSelection = 0;
 
+function searchModule(id) {
+  const root = get(getModule(id));
+  return root?.type === 'module' ? root : null;
+}
+
 function searchOpen() {
   modalType = 'search';
   searchField = 'all';
   searchLocal = false;
-  const root = !homeVisible && get(getModule(current));
-  searchRoot = root?.type === 'module' ? root : null;
+  searchRoot = homeVisible ? null : searchModule(current);
   modal('全局搜索', `
     <input class="input" id="globalSearch" placeholder="搜索名称、别名、代码或正文，空格分隔多个关键词" autocomplete="off">
     <div class="search-filters" id="searchFilters"></div>
@@ -2686,7 +2690,7 @@ function renderSearchFilters() {
 }
 
 function matchesSearchRoot(node) {
-  return pageSearch.belongsTo(node, searchRoot, getModule);
+  return pageSearch.belongsTo(node, searchRoot, getModule, dictionaryModel.domains());
 }
 
 function searchRow({ node, excerpt }, index) {
@@ -2707,6 +2711,10 @@ function selectSearchHit(direction) {
   if (!rows.length) {
     return;
   }
+  if (direction > 0 && searchSelection === rows.length - 1 && $('searchHits').querySelector('[data-action="searchMore"]')) {
+    searchResults(searchQuery, true);
+    return;
+  }
   rows[searchSelection].setAttribute('aria-current', 'false');
   searchSelection = Math.max(0, Math.min(rows.length - 1, searchSelection + direction));
   rows[searchSelection].setAttribute('aria-current', 'true');
@@ -2725,8 +2733,8 @@ function highlightText(value, query) {
 }
 function searchResults(query, more = false) {
   searchQuery = query.trim();
+  const previousLimit = searchLimit;
   searchLimit = more ? searchLimit + 30 : 30;
-  searchSelection = 0;
   renderSearchFilters();
   if (!more) {
     $('searchHits').scrollTop = 0;
@@ -2746,16 +2754,24 @@ function searchResults(query, more = false) {
       .map(node => ({ node, excerpt: '' }));
   }
   const visible = matches.slice(0, searchLimit);
+  searchSelection = more ? Math.max(0, Math.min(previousLimit, visible.length - 1)) : 0;
   const count = searchQuery ? matches.length + ' 个结果' : '最近浏览';
   $('searchHits').innerHTML = `<div class="micro search-count">${count}<span>↑ ↓ 选择　↵ 打开</span></div>`
     + visible.map(searchRow).join('')
     + (matches.length > searchLimit ? btn('显示更多结果', 'searchMore', 'down', 'plain') : '')
     + (matches.length ? '' : '<div class="empty">没有找到匹配内容</div>');
+  if (more) {
+    $('globalSearch').focus({ preventScroll: true });
+    $('searchHits').querySelector('.search-hit[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
 }
 const searchLocator = createSearchLocator();
 let searchNavigation = 0;
-function highlightSearch(query, field) {
-  const position = pageSearch.search([get(current)], query, { field })[0]?.position ?? -1;
+function highlightSearch(query, field, sourcePosition) {
+  const page = get(current);
+  // 同一句在文中重复时优先使用提问时的位置，正文变化后重新查找。
+  const anchored = Number.isInteger(sourcePosition) && page.body.startsWith(query, sourcePosition);
+  const position = anchored ? sourcePosition : pageSearch.search([page], query, { field })[0]?.position ?? -1;
   searchLocator.locate($('page'), query, position);
 }
 
@@ -4401,7 +4417,12 @@ ai = await createAiWorkspace({
   getNode: get,
   bodyFor: aiBodyFor,
   capture: captureAiContext,
-  openPage: (id, query) => go(id, { query }),
+  openPage: (id, query, sourcePosition) => go(id, { query, sourcePosition }),
+  searchOptions(contextId) {
+    const active = activePane === 'side' ? sidePane.id : current;
+    const root = searchModule(contextId) || searchModule(active);
+    return { index: pageSearch, root, getModule };
+  },
   applyWrite: applyAiWrite,
 });
 await applyUiZoom(uiZoom, store);

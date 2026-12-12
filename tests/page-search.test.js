@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createDictionaryModel } from '../src/workspace/dictionary-model.js';
 import { createPageSearch, searchPages } from '../src/workspace/search.js';
 import { searchMatchRanges } from '../src/workspace/search-query.js';
 
@@ -12,8 +13,9 @@ test('大写缩写匹配、定位和高亮使用相同的英文边界', () => {
   const pages = [page('math', 'Symbols', text), page('other', 'Holstein')];
   const matches = searchPages(pages, 'OLS');
   assert.equal(matches.length, 1);
-  assert.equal(matches[0].position, text.indexOf('ols'));
-  assert.deepEqual(searchMatchRanges(text, 'OLS'), [{ from: text.indexOf('ols'), to: text.indexOf('ols') + 3 }]);
+  const start = text.indexOf('ols回归');
+  assert.equal(matches[0].position, start);
+  assert.deepEqual(searchMatchRanges(text, 'OLS'), [{ from: start, to: start + 3 }]);
   assert.equal(searchPages(pages, 'ols').length, 2);
 });
 
@@ -48,4 +50,20 @@ test('编辑后按页更新，整库恢复和替换同 ID 页面不沿用旧结�
   nodes.note.body = '恢复内容';
   index.invalidate();
   assert.equal(hits('恢复内容'), 1);
+});
+
+test('全局搜索与词典共享裸分支的唯一归属，分支重名后不再猜测', () => {
+  const nodes = {
+    term: page('term', '最小二乘', '', { term_entry: '1', term_domain: '高维统计' }),
+    first: page('first', '偏差', '', { term_entry: '1', term_domain: '数学 / 高维统计' }),
+  };
+  const model = createDictionaryModel(() => nodes);
+  const search = createPageSearch(() => nodes, model.domains);
+  const options = { root: { id: 'math', title: '数学' }, getModule: id => id, localOnly: true };
+  const hits = () => search.search(Object.values(nodes), '最小二乘', options);
+  assert.equal(hits().length, 1);
+  nodes.second = page('second', '估计', '', { term_entry: '1', term_domain: '金融 / 高维统计' });
+  model.invalidate(['second']);
+  search.invalidate(['second']);
+  assert.equal(hits().length, 0);
 });

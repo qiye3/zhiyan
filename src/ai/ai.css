@@ -59,6 +59,7 @@
 .ai-sources summary { cursor: pointer; }
 .ai-sources button { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; padding: 6px 0; }
 .ai-sources button span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ai-sources button em { display: block; white-space: normal; overflow-wrap: anywhere; font-style: normal; color: var(--muted); }
 .ai-sources small { color: var(--accent); flex: none; }
 .ai-sources svg { width: 12px; height: 12px; }
 .ai-context { border-top: 1px solid var(--line); padding: 10px 14px 7px; flex: none; }

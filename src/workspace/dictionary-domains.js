@@ -54,6 +54,6 @@ export function createDictionaryDomains(values) {
   return {
     choices: parent => choices.get(parent) || [],
     has: path => !path || knownPaths.has(path),
-    contains: (value, path) => !path || memberships.get(value).has(path),
+    contains: (value, path) => !path || memberships.get(value)?.has(path) === true,
   };
 }

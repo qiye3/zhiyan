@@ -1,6 +1,7 @@
 import { messageWithQuote } from './quotes.js';
-
-const STOP_WORDS = new Set(['研究', '相关', '内容', '资料', '笔记', '文章', '帮我', '梳理', '什么', '如何', '为什么', '怎么', '是否', '这个', '那个', '一下', '解释', '请问', '可以', '以及', 'the', 'and', 'with', 'this', 'that', 'from', 'about']);
+import { documentOutline } from '../workspace/outline.js';
+import { retrievePages } from './retrieval.js';
+export { retrievePages, queryTerms } from './retrieval.js';
 
 export const SYSTEM_PROMPT = `你是知研的研究与写作助手。用中文清晰回答，保留数学公式和代码的原始含义。
 数学公式优先使用 $行内公式$ 与独占一行的 $$ 块级公式定界符，不把公式写进普通代码块。
@@ -10,24 +11,7 @@ export const SYSTEM_PROMPT = `你是知研的研究与写作助手。用中文�
 要求改写时输出可直接插入笔记的 Markdown 正文，不在正文外包裹 Markdown 代码围栏；保留必要的代码块和 LaTeX。所有修改由用户预览后应用。`;
 
 export function sectionAt(body, position) {
-  const headings = [];
-  let offset = 0;
-  let fence = null;
-  for (const line of body.split('\n')) {
-    const marker = line.match(/^\s*(`{3,}|~{3,})/);
-    if (marker) {
-      if (!fence) {
-        fence = marker[1][0];
-      } else if (marker[1][0] === fence) {
-        fence = null;
-      }
-    }
-    const heading = !fence && line.match(/^(#{1,6})\s+(.+)/);
-    if (heading) {
-      headings.push({ from: offset, level: heading[1].length, title: heading[2] });
-    }
-    offset += line.length + 1;
-  }
+  const headings = documentOutline(body);
   const heading = headings.filter(entry => entry.from <= position).at(-1);
   const from = heading?.from || 0;
   const next = headings.find(entry => entry.from > position && (!heading || entry.level <= heading.level));
@@ -52,91 +36,78 @@ export function captureContext(node, body, from = 0, to = from, pane = 'main') {
   };
 }
 
-export function queryTerms(query) {
-  const segments = new Intl.Segmenter('zh', { granularity: 'word' }).segment(query.toLowerCase());
-  return [...new Set([...segments].filter(segment => segment.isWordLike)
-    .map(segment => segment.segment).filter(term => term.length > 1 && !STOP_WORDS.has(term)))].slice(0, 20);
+function attachSource(sources, fragments, page, scope, text, from, position, truncated, selection = '') {
+  const sectionTitle = scope === '词条简释' ? '' : sectionAt(page.body, position).title;
+  const to = from + text.length;
+  const firstLine = page.body.slice(0, from).split('\n').length;
+  const lastLine = firstLine + text.replace(/\n$/, '').split('\n').length - 1;
+  const lines = firstLine === lastLine ? `第 ${firstLine} 行` : `第 ${firstLine}–${lastLine} 行`;
+  const detail = [sectionTitle, lines, truncated ? '已截取' : ''].filter(Boolean).join(' · ');
+  const query = scope === '词条简释' ? '' : selection.slice(0, 70) || page.body.slice(position, Math.min(to, position + 70));
+  sources.push({
+    kind: 'library', id: page.id, title: page.title, scope, detail,
+    sectionTitle, from, to, position, query, truncated,
+  });
+  const selected = selection ? `\n选区：\n${selection}` : '';
+  const notice = truncated ? '\n（其余内容未附带）' : '';
+  fragments.push(`${scope} [[${page.id}|${page.title}]]\n${detail}${selected}\n资料片段：\n${text}${notice}`);
 }
 
-export function retrievePages(pages, query, excluded = [], limit = 6) {
-  const terms = queryTerms(query);
-  if (!terms.length) {
-    return [];
+function attachCurrentPage(conversation, page, prompt, sources, fragments) {
+  const context = conversation.context;
+  const asksWholePage = /全文|整篇|整份|通篇|梳理这篇笔记|总结这篇|概括这篇|whole (?:article|note|document)/i.test(prompt);
+  const fullPage = conversation.fullPage || asksWholePage;
+  const budget = fullPage ? 50000 : 14000;
+  const text = fullPage ? page.body : context.section;
+  const offset = fullPage ? 0 : context.sectionFrom;
+  // 仅超预算时移动窗口。靠近文末时回填前文，尽量保留完整选区。
+  const relative = Math.min(text.length, context.from - offset);
+  const before = Math.min(5000, Math.max(0, budget - context.selected.length));
+  const start = Math.max(0, Math.min(relative - before, text.length - budget));
+  const excerpt = text.slice(start, start + budget);
+  const truncated = excerpt.length < text.length;
+  let scope = '选区与小节';
+  if (fullPage) {
+    scope = truncated ? '全文片段' : '全文';
   }
-  const omitted = new Set(excluded);
-  const ranked = [];
-  for (const page of pages) {
-    if (page.deleted || omitted.has(page.id) || !page.body?.trim()) {
-      continue;
-    }
-    const title = page.title.toLowerCase();
-    const body = page.body.toLowerCase();
-    let score = 0;
-    let firstMatch = -1;
-    for (const term of terms) {
-      if (title.includes(term)) {
-        score += 8;
-      }
-      const match = body.indexOf(term);
-      if (match >= 0) {
-        score += 2;
-        if (firstMatch < 0) {
-          firstMatch = match;
-        }
-      }
-    }
-    if (score > 0) {
-      const from = Math.max(0, firstMatch - 350);
-      ranked.push({ id: page.id, title: page.title, score, from, text: page.body.slice(from, from + 2800) });
-    }
-  }
-  return ranked.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title, 'zh')).slice(0, limit);
+  const sourcePage = fullPage ? page : context;
+  const position = offset + Math.min(relative, Math.max(0, text.length - 1));
+  attachSource(sources, fragments, sourcePage, scope, excerpt, offset + start, position, truncated, context.selected);
+  return {
+    pageId: context.id,
+    title: context.title,
+    sectionTitle: context.sectionTitle,
+    text: context.selected || excerpt,
+    scope: context.selected ? '选区原文' : scope,
+  };
 }
 
-export function buildRequest(conversation, pages, prompt, historyLimit = 16) {
+export function buildRequest(conversation, pages, prompt, historyLimit = 16, searchOptions = {}) {
   const byId = new Map(pages.map(page => [page.id, page]));
   const sources = [];
   const fragments = [];
   const context = conversation.context;
   let quote = null;
   if (context && byId.has(context.id)) {
-    const asksWholePage = /全文|整篇|整份|通篇|梳理这篇笔记|总结这篇|概括这篇|whole (?:article|note|document)/i.test(prompt);
-    const fullPage = conversation.fullPage || asksWholePage;
-    const text = fullPage ? byId.get(context.id).body : context.section;
-    const offset = fullPage ? 0 : context.sectionFrom;
-    // 大章节优先保留选区附近内容，避免选区位于章节末尾时被截去。
-    const relative = fullPage ? context.from : context.from - offset;
-    const start = Math.max(0, relative - 5000);
-    const excerpt = text.slice(start, start + (fullPage ? 50000 : 14000));
-    let quoteScope = fullPage ? '全文片段' : '小节原文';
-    if (context.selected) {
-      quoteScope = '选区原文';
-    }
-    quote = {
-      pageId: context.id,
-      title: context.title,
-      sectionTitle: context.sectionTitle,
-      text: context.selected || excerpt,
-      scope: quoteScope,
-    };
-    sources.push({
-      kind: 'library', id: context.id, title: context.title,
-      scope: fullPage ? '全文' : '选区与小节',
-      query: context.selected.slice(0, 70) || excerpt.slice(0, 70),
-    });
-    fragments.push(`当前页面 [[${context.id}|${context.title}]]\n所在小节：${context.sectionTitle || '正文'}\n选区：\n${context.selected}\n\n资料片段：\n${excerpt}${start > 0 || excerpt.length < text.length ? '\n（其余内容未附带）' : ''}`);
+    quote = attachCurrentPage(conversation, byId.get(context.id), prompt, sources, fragments);
   }
   for (const id of conversation.noteIds || []) {
     const page = byId.get(id);
     if (page && id !== context?.id) {
-      sources.push({ kind: 'library', id, title: page.title, query: '' });
-      fragments.push(`关联笔记 [[${id}|${page.title}]]\n${page.body.slice(0, 10000)}`);
+      const text = page.body.slice(0, 10000);
+      attachSource(sources, fragments, page, '关联笔记', text, 0, 0, text.length < page.body.length);
     }
   }
   if (conversation.library) {
-    for (const page of retrievePages(pages, prompt, sources.map(source => source.id))) {
-      sources.push({ kind: 'library', id: page.id, title: page.title, query: page.text.slice(0, 70) });
-      fragments.push(`检索片段 [[${page.id}|${page.title}]]\n${page.text}`);
+    const excluded = sources.map(source => source.id);
+    for (const hit of retrievePages(pages, prompt, excluded, 6, searchOptions)) {
+      const page = byId.get(hit.id);
+      if (hit.useDefinition) {
+        const definition = { ...page, body: page.props.term_definition };
+        attachSource(sources, fragments, definition, '词条简释', hit.text, 0, 0, hit.text.length < definition.body.length);
+      } else {
+        attachSource(sources, fragments, page, '检索片段', hit.text, hit.from, hit.position, hit.text.length < page.body.length);
+      }
     }
   }
   let history = conversation.messages.filter(message => ['user', 'assistant'].includes(message.role) && message.content.trim() && message.status !== 'error');

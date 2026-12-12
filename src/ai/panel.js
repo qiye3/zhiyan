@@ -327,7 +327,7 @@ export async function createAiWorkspace(host) {
     const sources = message.sources || [];
     const modelTitle = message.ai ? `${message.ai.model || '默认模型'} · ${effortLabels[message.ai.effort] || message.ai.effort}` : '';
     return `<article class="ai-message ai-${message.role}" data-message-id="${escapeHtml(message.id)}"><div class="ai-message-label" title="${escapeHtml(modelTitle)}">${message.role === 'user' ? '你' : '知研 AI'}${pending ? `<span class="ai-generating" role="status">${generationProgress(message)}</span>` : ''}</div>${quoteMarkup(message)}<div class="doc ai-message-body ${pending ? 'ai-streaming' : ''}">${pending || message.role === 'user' ? escapeHtml(message.content) : markdown(message.content)}</div>${message.error ? `<div class="ai-error" role="alert">${escapeHtml(message.error)}</div>` : ''}
-    ${sources.length ? `<details class="ai-sources"><summary>来源 · ${sources.length}</summary>${sources.map((source, sourceIndex) => `<button data-ai="source" data-message="${escapeHtml(message.id)}" data-index="${sourceIndex}"><small>${source.kind === 'web' ? '网页' : '库内'}</small><span>${escapeHtml(source.title || source.url)}${source.scope ? ` · ${escapeHtml(source.scope)}` : ''}</span>${icon('right')}</button>`).join('')}</details>` : ''}
+    ${sources.length ? `<details class="ai-sources"><summary>来源 · ${sources.length}</summary>${sources.map((source, sourceIndex) => `<button data-ai="source" data-message="${escapeHtml(message.id)}" data-index="${sourceIndex}"><small>${source.kind === 'web' ? '网页' : '库内'}</small><span>${escapeHtml(source.title || source.url)}${source.scope ? ` · ${escapeHtml(source.scope)}` : ''}${source.detail ? `<em>${escapeHtml(source.detail)}</em>` : ''}</span>${icon('right')}</button>`).join('')}</details>` : ''}
     ${message.role === 'assistant' && message.content && !pending ? `<div class="ai-answer-actions"><button data-ai="copy" data-id="${escapeHtml(message.id)}">复制</button><button data-ai="preview" data-id="${escapeHtml(message.id)}">预览并写入</button></div>` : ''}</article>`;
   }
 
@@ -398,7 +398,8 @@ export async function createAiWorkspace(host) {
     }
     const selection = conversationModel(conversation, config);
     const historyLimit = selection.provider === 'codex' ? null : 16;
-    const request = buildRequest(conversation, host.pages(), prompt.trim(), historyLimit);
+    const request = buildRequest(conversation, host.pages(), prompt.trim(), historyLimit,
+      conversation.library ? host.searchOptions(conversation.context?.id) : undefined);
     const previous = conversation.messages.at(-1);
     const parentMessageId = previous?.role === 'assistant' && previous.status === 'complete' ? previous.id : null;
     const target = conversation;
@@ -668,7 +669,7 @@ export async function createAiWorkspace(host) {
         if (source.kind === 'web') {
           await store.openExternal(source.url);
         } else {
-          await host.openPage(source.id, source.query);
+          await host.openPage(source.id, source.query, source.position);
         }
         break;
       }

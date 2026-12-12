@@ -1,5 +1,6 @@
 import { isTerm, normalizeTerm, termAliases } from './terms.js';
-import { searchTokens, isSearchBoundary, searchAcronyms } from './search-query.js';
+import { searchTokens, findToken, searchAcronyms } from './search-query.js';
+import { createDictionaryDomains } from './dictionary-domains.js';
 
 const collator = new Intl.Collator('zh-CN');
 
@@ -8,18 +9,11 @@ function indexPage(node) {
   const names = [node.title.toLowerCase(), String(node.code || '').toLowerCase(), ...aliases];
   return {
     names,
-    body: node.body.toLowerCase(),
-    metadata: [...node.tags, ...Object.values(node.props)].join(' ').toLowerCase(),
-    domains: (node.props.term_domain || '').split(/[;；、\n/]/).map(part => part.trim()),
+    body: (node.body || '').toLowerCase(),
+    metadata: [...(node.tags || []), ...Object.values(node.props || {})].join(' ').toLowerCase(),
+    domain: node.props?.term_domain || '',
+    definition: isTerm(node) ? (node.props.term_definition || '').toLowerCase() : '',
   };
-}
-
-function findToken(text, token, acronyms) {
-  let offset = text.indexOf(token);
-  while (offset >= 0 && acronyms.has(token) && !isSearchBoundary(text, offset, token.length)) {
-    offset = text.indexOf(token, offset + 1);
-  }
-  return offset;
 }
 
 function matchEntry(entry, query, field) {
@@ -54,7 +48,7 @@ function matchEntry(entry, query, field) {
   return { rank, position: position === Infinity ? -1 : position };
 }
 
-export function createPageSearch(getPages) {
+export function createPageSearch(getPages, getDomains) {
   let cache = new WeakMap();
 
   function read(node) {
@@ -92,8 +86,18 @@ export function createPageSearch(getPages) {
     setTimeout(advance, 100);
   }
 
-  function belongsTo(node, root, getModule) {
-    return read(node).domains.includes(root.title) || getModule(node.id) === root.id;
+  function domainsFor(pages) {
+    if (getDomains) {
+      return getDomains();
+    }
+    return createDictionaryDomains(pages.filter(isTerm).map(node => read(node).domain));
+  }
+
+  function belongsTo(node, root, getModule, domains) {
+    if (getModule(node.id) === root.id) {
+      return true;
+    }
+    return isTerm(node) && domains.contains(read(node).domain, root.title);
   }
 
   function search(pages, text, { field = 'all', root, getModule, localOnly = false } = {}) {
@@ -107,6 +111,7 @@ export function createPageSearch(getPages) {
     if (!query.tokens.length) {
       return results;
     }
+    const domains = root && domainsFor(pages);
     for (const node of pages) {
       if (field === 'terms' && !isTerm(node)) {
         continue;
@@ -117,7 +122,7 @@ export function createPageSearch(getPages) {
         continue;
       }
       // 独立词条没有目录父级，按领域归入当前学科。
-      const local = Boolean(root && belongsTo(node, root, getModule));
+      const local = Boolean(root && belongsTo(node, root, getModule, domains));
       if (localOnly && !local) {
         continue;
       }
@@ -132,7 +137,7 @@ export function createPageSearch(getPages) {
       || collator.compare(left.node.title, right.node.title));
   }
 
-  return { search, invalidate, prepare, belongsTo };
+  return { search, invalidate, prepare, belongsTo, domainsFor, read };
 }
 
 export function searchPages(pages, text) {

@@ -98,3 +98,11 @@ test('domain selection includes every matching field, and reuses results until m
   assert.deepEqual(model.search('', '物理学'), []);
   assert.deepEqual(model.search('', '计算机'), [nodes.cross]);
 });
+
+test('大小写切换不复用错误匹配，缩写可与简释中的关键词组合', () => {
+  const nodes = { valid: term('valid', '普通最小二乘', '统计', 'OLS'), noise: term('noise', 'Holstein') };
+  const model = createDictionaryModel(() => nodes);
+  assert.equal(model.search('ols').length, 2);
+  assert.deepEqual(model.search('OLS'), [nodes.valid]);
+  assert.deepEqual(model.search('OLS 定义'), [nodes.valid]);
+});

@@ -1,3 +1,5 @@
+import { findToken, searchAcronyms, searchTokens } from './search-query.js';
+
 // 词条沿用页面属性，正文、历史、备份和永久链接继续使用原保存链路。
 export function isTerm(page) {
   return page?.props?.term_entry === '1';
@@ -35,21 +37,43 @@ export function exactTerms(pages, query) {
     && [page.title, ...termAliases(page)].some(name => normalizeTerm(name) === needle));
 }
 
-export function searchTerms(pages, query, domain = '') {
+export function termMatcher(query) {
   const needle = normalizeTerm(query);
-  return pages.filter(page => !page.deleted && isTerm(page)
-    && (!domain || page.props.term_domain === domain)).map(page => {
-    const names = [page.title, ...termAliases(page)].map(normalizeTerm);
-    let rank = 3;
-    if (!needle || names.includes(needle)) {
-      rank = 0;
-    } else if (names.some(name => name.includes(needle))) {
-      rank = 1;
-    } else if (normalizeTerm([page.props.term_definition || '', page.body].join(' ')).includes(needle)) {
+  const tokens = searchTokens(needle);
+  const acronyms = searchAcronyms(query);
+  return function matchRank(entry) {
+    if (entry.names.includes(needle)) {
+      return 0;
+    }
+    let rank = 1;
+    for (const token of tokens) {
+      if (entry.names.some(name => findToken(name, token, acronyms) >= 0)) {
+        continue;
+      }
+      if (entry.text === null) {
+        entry.text = normalizeTerm(entry.definition + ' ' + entry.body);
+      }
+      if (findToken(entry.text, token, acronyms) < 0) {
+        return -1;
+      }
       rank = 2;
     }
+    return rank;
+  };
+}
+
+export function searchTerms(pages, query, domain = '') {
+  const matchRank = termMatcher(query);
+  return pages.filter(page => !page.deleted && isTerm(page)
+    && (!domain || page.props.term_domain === domain)).map(page => {
+    const rank = matchRank({
+      names: [page.title, ...termAliases(page)].map(normalizeTerm),
+      definition: page.props.term_definition || '',
+      body: page.body,
+      text: null,
+    });
     return { page, rank };
-  }).filter(match => match.rank < 3)
+  }).filter(match => match.rank >= 0)
     .sort((left, right) => left.rank - right.rank || left.page.title.localeCompare(right.page.title, 'zh-CN'))
     .map(match => match.page);
 }

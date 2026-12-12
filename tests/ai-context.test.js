@@ -67,3 +67,55 @@ test('Codex 可重建完整本地历史，API 保留原有上下文窗口', () =
   assert.equal(api.messages.length, 18);
   assert.equal(codex.messages[1].content, '消息 0');
 });
+
+test('预算内全文与小节从开头发送，末尾光标不丢前文', () => {
+  const note = { ...page, body: '# 推导\n开头' + '甲'.repeat(12000) + '结尾' };
+  const context = captureContext(note, note.body, 9000);
+  for (const fullPage of [true, false]) {
+    const request = buildRequest({ context, fullPage, messages: [] }, [note], '分析');
+    assert.ok(request.messages.at(-1).content.includes(note.body));
+    assert.equal(request.sources[0].truncated, false);
+    assert.equal(request.sources[0].from, 0);
+    assert.equal(request.sources[0].sectionTitle, '推导');
+  }
+});
+
+test('超长全文靠近结尾时回填窗口，关联笔记单独标明截取范围', () => {
+  const note = { ...page, body: '甲'.repeat(60000) + '\n## 最后\n结束' };
+  const context = captureContext(note, note.body, note.body.length);
+  const other = { ...note, id: 'other' };
+  const request = buildRequest({ context, messages: [], noteIds: ['other'] }, [note, other], '总结全文');
+  const [current, attached] = request.sources;
+  assert.equal(current.to, note.body.length);
+  assert.equal(current.from, current.to - 50000);
+  assert.equal(current.scope, '全文片段');
+  assert.match(current.detail, /最后.*已截取/);
+  assert.equal(attached.to, 10000);
+  assert.equal(attached.truncated, true);
+  assert.ok(request.messages.at(-1).content.includes(note.body.slice(current.from)));
+});
+
+test('自然语言检索保留缩写边界、别名与同等相关度的学科优先级', () => {
+  const pages = [
+    { id: 'bad', title: 'Christoffel Symbols', body: 'Holstein' },
+    { id: 'external', title: 'A', body: '最小二乘', props: { term_entry: '1', term_aliases: 'OLS' } },
+    { id: 'local', title: 'Z', body: '最小二乘', props: { term_entry: '1', term_aliases: 'OLS', term_domain: '高维统计' } },
+    { id: 'path', title: '统计', body: '统计', props: { term_entry: '1', term_domain: '数学 / 高维统计' } },
+  ];
+  const options = { root: { title: '数学', id: 'math' }, getModule: id => id };
+  const hits = retrievePages(pages, '请解释OLS。', [], 6, options);
+  assert.deepEqual(hits.map(hit => hit.id), ['local', 'external']);
+  assert.ok(retrievePages(pages, 'ols').some(hit => hit.id === 'bad'));
+});
+
+test('正文为空的词条引用简释，检索命中指向原文中的对应小节', () => {
+  const term = { id: 'term', title: '普通最小二乘', body: '', props: {
+    term_entry: '1', term_aliases: 'OLS', term_definition: '线性模型估计方法',
+  } };
+  const article = { ...page, body: '# 第一节\n例子\n## 第二节\nOLS回归' };
+  const request = buildRequest({ library: true, messages: [] }, [article, term], 'OLS');
+  assert.equal(request.sources[0].scope, '词条简释');
+  assert.equal(request.sources[1].sectionTitle, '第二节');
+  assert.equal(request.sources[1].position, article.body.indexOf('OLS'));
+  assert.match(request.messages.at(-1).content, /线性模型估计方法/);
+});

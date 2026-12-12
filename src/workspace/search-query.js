@@ -10,12 +10,20 @@ export function matchesSearchQuery(text, query) {
 
 // 仅全大写缩写要求英文边界，保留小写前缀搜索和紧邻中文的缩写。
 export function searchAcronyms(query) {
-  return new Set(query.trim().split(/\s+/u).filter(token => /^[A-Z]{2,6}$/.test(token))
+  return new Set(query.match(/[A-Za-z]+/g)?.filter(token => /^[A-Z]{2,6}$/.test(token))
     .map(token => token.toLowerCase()));
 }
 
 export function isSearchBoundary(text, start, length) {
   return !/[a-zA-Z]/.test(text.charAt(start - 1) + text.charAt(start + length));
+}
+
+export function findToken(text, token, acronyms) {
+  let offset = text.indexOf(token);
+  while (offset >= 0 && acronyms.has(token) && !isSearchBoundary(text, offset, token.length)) {
+    offset = text.indexOf(token, offset + 1);
+  }
+  return offset;
 }
 
 /** 先匹配长词，避免重叠关键词生成嵌套的高亮标签。 */

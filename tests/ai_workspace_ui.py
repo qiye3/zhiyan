@@ -58,6 +58,10 @@ def main():
         assert page.locator('.ai-message pre').count() > 0
         assert page.locator('.ai-sources small').all_text_contents() == ['库内', '网页']
 
+        page.locator('.ai-sources summary').first.click()
+        detail = page.locator('.ai-sources em').first.inner_text()
+        assert '推导' in detail and '第 3' in detail and '行' in detail, detail
+        page.locator('.ai-sources summary').first.click()
         page.locator('[data-ai="preview"]').click()
         assert page.input_value('#aiWriteOperation') == 'replace'
         page.fill('#aiWriteContent', '修改后的句子')

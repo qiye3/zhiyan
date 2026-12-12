@@ -1,6 +1,6 @@
 [package]
 name = "zhiyan"
-version = "0.9.10"
+version = "0.9.11"
 edition = "2021"
 authors = ["Qiye"]
 repository = "https://github.com/qiye3/zhiyan"

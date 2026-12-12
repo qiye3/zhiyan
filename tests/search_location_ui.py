@@ -38,6 +38,10 @@ def main():
         setup = load_page(browser, preview)
         data = saved(setup)
         data['nodes']['equipment']['body'] = SOURCE
+        for index in range(65):
+            identifier = f'paging_{index}'
+            data['nodes'][identifier] = dict(data['nodes']['equipment'], id=identifier,
+                                            title=f'翻页样本{index:02}', body='用于搜索翻页')
         setup.close()
         page = load_page(browser, preview, {KEY: json.dumps(data, ensure_ascii=False)}, resume=False)
         errors = []
@@ -67,6 +71,13 @@ def main():
         assert rows.nth(1).get_attribute('aria-current') == 'true'
         search.press('ArrowUp')
         assert rows.first.get_attribute('aria-current') == 'true'
+        search.fill('翻页样本')
+        page.locator('[data-action="searchMore"]').click()
+        assert rows.nth(30).get_attribute('aria-current') == 'true'
+        assert search.evaluate('element => document.activeElement === element')
+        for _ in range(30):
+            search.press('ArrowDown')
+        assert rows.nth(60).get_attribute('aria-current') == 'true'
         search.press('Escape')
 
         search_at(page, 'return 12', 'equipment')
