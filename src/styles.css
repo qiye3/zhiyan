@@ -316,3 +316,10 @@ mark.search-match { padding: 0; border-radius: 2px; animation: search-match-fade
 .tree-open .page-icon, .list-row .page-icon { width:15px; height:15px; }
 .tab .page-icon { width:14px; height:14px; }
 .industry-folder .page-icon { width:30px; height:30px; font-size:27px; }
+
+.search-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
+.search-filters .plain { font-size: 12px; margin: 0; }
+.search-filters [aria-pressed="true"], .search-hit[aria-current="true"] { background: var(--tree); color: var(--ink); }
+.search-count { display: flex; justify-content: space-between; padding: 0 10px 5px; }
+#searchHits { max-height: 52vh; overflow-y: auto; }
+#searchHits .spacer { min-width: 0; overflow-wrap: anywhere; }

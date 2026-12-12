@@ -21,7 +21,7 @@ import { createTermPopover } from '../workspace/term-popover.js';
 import { createSidePane, restoreSidePane } from '../workspace/side-pane.js';
 import { createContextMenu } from '../workspace/context-menu.js';
 import { pageContextItems } from '../workspace/page-context.js';
-import { searchPages, createReferenceIndex } from '../workspace/search.js';
+import { createPageSearch, createReferenceIndex } from '../workspace/search.js';
 import { searchMatchRanges } from '../workspace/search-query.js';
 import { createSearchLocator } from '../workspace/search-location.js';
 import { renderMarkdown, knowledgeReferences } from '../editor/markdown.js';
@@ -69,6 +69,7 @@ const hasLoadedWorkspace = !!loaded?.nodes;
 let persisted = { ...loaded };
 delete persisted.nodes;
 let nodes = loaded?.nodes || initial;
+const pageSearch = createPageSearch(() => nodes);
 const knowledgeIndex = createKnowledgeIndex(() => nodes);
 const dictionaryModel = createDictionaryModel(() => nodes);
 const references = createReferenceIndex(knowledgeReferences, reference => {
@@ -240,6 +241,7 @@ function scheduleSessionSave() {
   autosave.schedule();
 }
 function invalidateKnowledge(nodeIds) {
+  pageSearch.invalidate(nodeIds);
   knowledgeIndex.invalidate(nodeIds);
   dictionaryModel.invalidate(nodeIds);
   references.invalidate(nodeIds);
@@ -262,9 +264,7 @@ function persist(nodeIds) {
       renderStatus();
     }
   }).catch(error => {
-    references.invalidate();
-    knowledgeIndex.invalidate();
-    dictionaryModel.invalidate();
+    invalidateKnowledge();
     if (sequence === saveSeq) {
       saving = false;
       saveError = String(error);
@@ -583,7 +583,7 @@ async function go(id, options = {}) {
   restoreCompanyPosition();
   await persist([]).catch(() => {});
   if (options.query && current === id && searchRequest === searchNavigation && !homeVisible) {
-    highlightSearch(options.query);
+    highlightSearch(options.query, options.searchField);
     workspaceScroll = $('scroll').scrollTop;
     scheduleSessionSave();
   }
@@ -1723,7 +1723,7 @@ function renderChainPicker(index) {
 }
 function chainResults(query) {
   const candidates = all().filter(node => node.id !== chainOwner);
-  const results = query.trim() ? searchPages(candidates,query).map(hit => hit.node) : candidates;
+  const results = query.trim() ? pageSearch.search(candidates,query).map(hit => hit.node) : candidates;
   const linked = chainDraft[chainPickerStage].links;
   $('chainResults').innerHTML = results.slice(0,40).map(node => `<button class="search-hit chain-pick-hit" data-action="chainToggle:${E(node.id)}" aria-pressed="${linked.includes(node.id)}">
     ${I(pageIcon(node))}<span class="spacer">${E(node.title)}${node.code ? '<small class="mono">'+E(node.code)+'</small>' : ''}</span><small>${E(typeTitle(node))}</small>${linked.includes(node.id) ? I('check') : ''}
@@ -2651,12 +2651,66 @@ function chooseSidePage() {
 }
 function sidePageResults(query) {
   const matches = query.trim()
-    ? searchPages(all(), query.trim()).map(match => match.node)
+    ? pageSearch.search(all(), query.trim()).map(match => match.node)
     : [...new Set([current, ...recent])].map(get).filter(node => node && !node.deleted);
   $('sidePageResults').innerHTML = matches.slice(0, 40).map(node => `<button class="search-hit" data-action="openSide:${E(node.id)}">${I(pageIcon(node))}<span class="spacer">${E(node.title)}</span><small>${E(typeTitle(node))}</small></button>`).join('');
 }
 
-function searchOpen(){modalType='search';modal('全局搜索',`<input class="input" id="globalSearch" placeholder="搜索股票代码、名称、知识正文…" autocomplete="off"><div id="searchHits" style="margin-top:12px"></div>`);searchResults('')}
+const searchFields = { all: '全部', title: '标题与别名', body: '正文', terms: '词条' };
+let searchField = 'all';
+let searchRoot = null;
+let searchLocal = false;
+let searchSelection = 0;
+
+function searchOpen() {
+  modalType = 'search';
+  searchField = 'all';
+  searchLocal = false;
+  const root = !homeVisible && get(getModule(current));
+  searchRoot = root?.type === 'module' ? root : null;
+  modal('全局搜索', `
+    <input class="input" id="globalSearch" placeholder="搜索名称、别名、代码或正文，空格分隔多个关键词" autocomplete="off">
+    <div class="search-filters" id="searchFilters"></div>
+    <div id="searchHits"></div>`);
+  searchResults('');
+}
+
+function renderSearchFilters() {
+  const filters = Object.entries(searchFields).map(([field, title]) =>
+    `<button class="plain" data-action="searchField:${field}" aria-pressed="${field === searchField}">${title}</button>`);
+  if (searchRoot) {
+    filters.push(`<button class="plain" data-action="searchLocal" aria-pressed="${searchLocal}">仅${E(searchRoot.title)}</button>`);
+  }
+  $('searchFilters').innerHTML = filters.join('');
+}
+
+function matchesSearchRoot(node) {
+  return pageSearch.belongsTo(node, searchRoot, getModule);
+}
+
+function searchRow({ node, excerpt }, index) {
+  const path = pathFor(node.id).slice(0, -1).map(parent => parent.title).join(' / ');
+  const location = path || node.props.term_domain || '';
+  const code = node.code ? `<span class="mono muted">${E(node.code)}</span>` : '';
+  const snippet = excerpt ? `<div class="search-excerpt">${highlightText(excerpt, searchQuery)}</div>` : '';
+  const badge = isTerm(node) ? '<span class="hit-type">词条</span>' : '';
+  return `<button class="search-hit" data-action="searchGo:${E(node.id)}" aria-current="${index === searchSelection}">
+    ${I(pageIcon(node))}<div class="spacer">
+      <strong>${highlightText(node.title, searchQuery)} ${code}</strong>
+      <div class="meta">${E(location)}</div>${snippet}
+    </div>${badge}</button>`;
+}
+
+function selectSearchHit(direction) {
+  const rows = $('searchHits').querySelectorAll('.search-hit');
+  if (!rows.length) {
+    return;
+  }
+  rows[searchSelection].setAttribute('aria-current', 'false');
+  searchSelection = Math.max(0, Math.min(rows.length - 1, searchSelection + direction));
+  rows[searchSelection].setAttribute('aria-current', 'true');
+  rows[searchSelection].scrollIntoView({ block: 'nearest' });
+}
 let searchQuery = '';
 let searchLimit = 30;
 function highlightText(value, query) {
@@ -2671,17 +2725,36 @@ function highlightText(value, query) {
 function searchResults(query, more = false) {
   searchQuery = query.trim();
   searchLimit = more ? searchLimit + 30 : 30;
-  const matches = searchQuery ? searchPages(all(), searchQuery) : recent.map(get).filter(node => node && !node.deleted).map(node => ({ node, excerpt: '' }));
+  searchSelection = 0;
+  renderSearchFilters();
+  if (!more) {
+    $('searchHits').scrollTop = 0;
+  }
+  let matches;
+  if (searchQuery) {
+    matches = pageSearch.search(all(), searchQuery, {
+      field: searchField,
+      root: searchRoot,
+      getModule,
+      localOnly: searchLocal,
+    });
+  } else {
+    matches = recent.map(get).filter(node => node && !node.deleted)
+      .filter(node => searchField !== 'terms' || isTerm(node))
+      .filter(node => !searchLocal || matchesSearchRoot(node))
+      .map(node => ({ node, excerpt: '' }));
+  }
   const visible = matches.slice(0, searchLimit);
-  $('searchHits').innerHTML = `<div class="micro" style="padding:0 10px 5px">${searchQuery ? matches.length + ' 个结果' : '最近浏览'}</div>`
-    + visible.map(({ node, excerpt }) => `<button class="search-hit" data-action="searchGo:${node.id}">${I(pageIcon(node))}<div class="spacer"><strong>${highlightText(node.title, searchQuery)} ${node.code ? '<span class="mono muted">' + E(node.code) + '</span>' : ''}</strong><div class="meta">${E(pathFor(node.id).slice(0,-1).map(parent => parent.title).join(' / '))}</div>${excerpt ? '<div class="search-excerpt">' + highlightText(excerpt, searchQuery) + '</div>' : ''}</div>${isTerm(node) ? '<span class="hit-type">词条</span>' : ''}</button>`).join('')
+  const count = searchQuery ? matches.length + ' 个结果' : '最近浏览';
+  $('searchHits').innerHTML = `<div class="micro search-count">${count}<span>↑ ↓ 选择　↵ 打开</span></div>`
+    + visible.map(searchRow).join('')
     + (matches.length > searchLimit ? btn('显示更多结果', 'searchMore', 'down', 'plain') : '')
     + (matches.length ? '' : '<div class="empty">没有找到匹配内容</div>');
 }
 const searchLocator = createSearchLocator();
 let searchNavigation = 0;
-function highlightSearch(query) {
-  const position = searchPages([get(current)], query)[0]?.position ?? -1;
+function highlightSearch(query, field) {
+  const position = pageSearch.search([get(current)], query, { field })[0]?.position ?? -1;
   searchLocator.locate($('page'), query, position);
 }
 
@@ -2782,13 +2855,13 @@ function addRelation() {
   relationResults('');
 }
 function linkResults(query) {
-  const candidates = query ? searchPages(all(),query).map(hit => hit.node) : all();
+  const candidates = query ? pageSearch.search(all(),query).map(hit => hit.node) : all();
   $('linkResults').innerHTML = candidates.filter(node => node.id !== current).slice(0,30)
     .map(node => `<button class="search-hit" data-action="confirmLink:${node.id}">${I(pageIcon(node))}<span class="spacer">${E(node.title)}</span><small>${E(typeTitle(node))}</small></button>`).join('') || '<div class="empty">无匹配知识</div>';
 }
 function relationResults(query) {
   const node = get(current);
-  const candidates = query ? searchPages(all(),query).map(hit => hit.node) : all();
+  const candidates = query ? pageSearch.search(all(),query).map(hit => hit.node) : all();
   $('relationResults').innerHTML = candidates.filter(candidate => candidate.id !== current && !node.relations.includes(candidate.id)).slice(0,25)
     .map(candidate => `<button class="search-hit" data-action="confirmRelation:${candidate.id}">${I(pageIcon(candidate))}<span class="spacer">${E(candidate.title)}</span><small>${E(typeTitle(candidate))}</small></button>`).join('') || '<div class="empty">无匹配知识</div>';
 }
@@ -3363,7 +3436,22 @@ case 'tabGo':
   closeModal();
   await go(arg,{treeRoot:treeRoots[arg] || null,navigationSection:termSections[arg]});
   break;
-case 'searchGo':{const query=searchQuery;closeModal();await go(arg,{query,navigationSection:termNavigationSection(get(arg))});break;}
+case 'searchGo': {
+  const query = searchQuery;
+  closeModal();
+  await go(arg, { query, searchField, navigationSection: termNavigationSection(get(arg)) });
+  break;
+}
+case 'searchField':
+  searchField = arg;
+  searchResults(searchQuery);
+  $('globalSearch').focus();
+  break;
+case 'searchLocal':
+  searchLocal = !searchLocal;
+  searchResults(searchQuery);
+  $('globalSearch').focus();
+  break;
 case 'searchMore':searchResults(searchQuery,true);break;
 case 'module':
   closeModal();
@@ -4193,7 +4281,13 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     dispatch({1:'toggleNav',2:'toggleTree',3:'toggleInspector'}[key]);
   } else if (event.key === 'Enter' && event.target.id === 'globalSearch') {
-    $('searchHits').querySelector('button')?.click();
+    if (!event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      $('searchHits').querySelector('.search-hit[aria-current="true"]')?.click();
+    }
+  } else if (event.target.id === 'globalSearch' && ['ArrowDown', 'ArrowUp'].includes(event.key) && !event.isComposing) {
+    event.preventDefault();
+    selectSearchHit(event.key === 'ArrowDown' ? 1 : -1);
   } else if (event.key === 'Enter' && event.target.id === 'nodeName') {
     event.preventDefault();
     $('modalRoot').querySelector('[data-action^="commitRename:"]')?.click();
@@ -4316,6 +4410,7 @@ if (['allstocks','companyLibrary'].includes(current)) {
   module = 'companies';
 }
 render();
+pageSearch.prepare(all());
 if (current !== 'dictionary') {
   cancelDictionaryPreparation = prepareDictionaryEntries(
     () => dictionaryModel.search(''),

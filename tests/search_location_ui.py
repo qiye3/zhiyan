@@ -50,6 +50,25 @@ def main():
         check_visible(page, marker)
         page.screenshot(path='/private/tmp/zhiyan-search-location/located.png')
 
+        page.keyboard.press('Meta+k')
+        search = page.locator('#globalSearch')
+        search.fill('定位独特词')
+        page.locator('[data-action="searchField:title"]').click()
+        assert page.locator('#searchHits .search-hit').count() == 0
+        page.locator('[data-action="searchField:body"]').click()
+        page.locator('[data-action="searchLocal"]').click()
+        assert page.locator('#searchHits .search-hit').count() == 1
+        page.locator('[data-action="searchLocal"]').click()
+        page.locator('[data-action="searchField:all"]').click()
+        search.fill('行业')
+        rows = page.locator('#searchHits .search-hit')
+        assert rows.count() > 1
+        search.press('ArrowDown')
+        assert rows.nth(1).get_attribute('aria-current') == 'true'
+        search.press('ArrowUp')
+        assert rows.first.get_attribute('aria-current') == 'true'
+        search.press('Escape')
+
         search_at(page, 'return 12', 'equipment')
         marker = page.locator('#page [data-search-location]')
         marker.wait_for()
