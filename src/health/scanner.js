@@ -1,3 +1,4 @@
+import { sameSource } from './source-text.js';
 import { knowledgeReferences } from '../editor/markdown.js';
 import { addConcepts, matchConcepts, isSourceLine, qualityIssues, selectPages, sourceRecord } from './quality.js';
 import { resolveKnowledgeReference, parseSectionReference, knowledgeReferenceTarget } from '../editor/knowledge-reference.js';
@@ -233,7 +234,7 @@ function appendQuality(page, entry, index, incoming, concepts, issues) {
   qualityIssues(page, entry, index, incoming, concepts, reporter(page, issues, '页面', ''));
   for (const { source, offset } of entry.sources.values()) {
     const previous = index.baselines.get(JSON.stringify([page.id, source.key]));
-    if (previous && previous.fingerprint !== source.fingerprint) {
+    if (previous && !sameSource(previous, source)) {
       const report = reporter(page, issues, '正文', page.body);
       report('sourceChanged', offset, source.title, { source, previous });
     }

@@ -1,3 +1,4 @@
+import { checkLegacySources, sameSource } from './source-text.js';
 import { createReviewQueue, sourcePairs } from './review.js';
 import { selectPages } from './quality.js';
 import { checkPage, scanLibrary } from './scanner.js';
@@ -119,6 +120,12 @@ export function createHealthService(host, onChange) {
       if (!result || controller.signal.aborted) {
         return;
       }
+      if (host.sourceHistory) {
+        result.issues = await checkLegacySources(result.issues, host, controller.signal);
+        if (controller.signal.aborted) {
+          return;
+        }
+      }
       scope = nextScope;
       report = result;
       active = null;
@@ -171,20 +178,22 @@ export function createHealthService(host, onChange) {
     }
     const snapshots = new Map(baselines);
     const time = new Date().toISOString();
+    function snapshot({ fingerprint, textFingerprint, version }) {
+      return { fingerprint, textFingerprint, version, time };
+    }
     if (action === 'track') {
       for (const [id, entry] of report.cache) {
         for (const { source } of entry.sources.values()) {
           const key = JSON.stringify([id, source.key]);
           if (!snapshots.has(key)) {
-            snapshots.set(key, { fingerprint: source.fingerprint, version: source.version, time });
+            snapshots.set(key, snapshot(source));
           }
         }
       }
     }
     if (action === 'confirm') {
       for (const item of items) {
-        const { key, fingerprint, version } = item.source;
-        snapshots.set(JSON.stringify([item.id, key]), { fingerprint, version, time });
+        snapshots.set(JSON.stringify([item.id, item.source.key]), snapshot(item.source));
       }
     }
     return snapshots;
@@ -218,7 +227,7 @@ export function createHealthService(host, onChange) {
     planned = nextPlanned;
     if (report && action === 'confirm') {
       report.issues = report.issues.filter(issue => !issue.source ||
-        baselines.get(JSON.stringify([issue.id, issue.source.key]))?.fingerprint !== issue.source.fingerprint);
+        !sameSource(baselines.get(JSON.stringify([issue.id, issue.source.key])), issue.source));
     }
     if (report) {
       publish();
@@ -265,6 +274,9 @@ export function createHealthService(host, onChange) {
         throw new Error('页面不存在或已回收');
       }
       const issues = checkPage(page, { pages: host.pages(), get: host.get, resolve: host.resolve, baselines, versionFor: host.versionFor });
+      if (host.sourceHistory) {
+        return checkLegacySources(issues, host).then(checked => ({ page_id: page.id, issues: checked }));
+      }
       return { page_id: page.id, issues };
     }
     if (!report || dirty.size || active) {

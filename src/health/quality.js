@@ -1,3 +1,4 @@
+import { sourceFingerprints } from './source-text.js';
 import { createDictionaryDomains } from '../workspace/dictionary-domains.js';
 import { isTerm, normalizeTerm } from '../workspace/terms.js';
 import { parseSectionReference } from '../editor/knowledge-reference.js';
@@ -29,18 +30,6 @@ export function selectPages(pages, get, scope) {
   });
 }
 
-// 只留短指纹，避免把整篇来源复制进每个词条或工作区设置。
-function fingerprint(text) {
-  let first = 2166136261;
-  let second = 5381;
-  for (let position = 0; position < text.length; position++) {
-    const code = text.charCodeAt(position);
-    first = Math.imul(first ^ code, 16777619);
-    second = Math.imul(second, 33) ^ code;
-  }
-  return [text.length, first >>> 0, second >>> 0].join('.');
-}
-
 export function sourceRecord(page, heading, index) {
   const section = heading?.section || '';
   const key = JSON.stringify([page.id, section]);
@@ -49,7 +38,7 @@ export function sourceRecord(page, heading, index) {
     const title = section ? page.title + ' › ' + parseSectionReference(section).title : page.title;
     index.sources.set(key, {
       key, title, section, id: page.id, version: index.versionFor?.(page.id),
-      fingerprint: fingerprint(body.trim().replace(/\r\n/g, '\n')),
+      ...sourceFingerprints(body, index.resolve),
     });
   }
   return index.sources.get(key);

@@ -158,6 +158,9 @@ export function createNativePersistence(invoke) {
         return epoch;
       });
     },
+    readSourceHistory(identifier) {
+      return enqueue(() => invoke('read_workspace', { query: { history: { id: identifier } } }));
+    },
     loadHistory(identifier) {
       return enqueue(async () => {
         const baseline = committed.nodes[identifier];

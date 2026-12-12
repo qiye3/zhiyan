@@ -123,3 +123,61 @@ test('MCP 修改建议仅进入会话队列，拒绝歧义、过期页面与编�
   service.restore({});
   assert.equal(queue.entries().length, 0);
 });
+
+test('来源只忽略同文词条链接，兼容旧指纹及带链接的历史小节', async () => {
+  const base = { type: 'article', props: {}, relations: [] };
+  const props = { term_entry: '1', term_domain: '物理', term_definition: '定义' };
+  const original = '# A\n量子门 $x$ `量子门`\n# B\n其他';
+  const nodes = {
+    book: { ...base, id: 'book', title: '教材', body: original },
+    gate: { ...base, id: 'gate', title: '量子门', props, body: '来源：[[book#A]]' },
+    term: { ...base, id: 'term', title: '门', props, body: '来源：[[book]]' },
+  };
+  const index = createKnowledgeIndex(() => nodes);
+  let saved;
+  const history = [];
+  function create() {
+    return createHealthService({
+      pages: index.pages, get: id => nodes[id], resolve: name => index.resolve(name),
+      nodes: () => nodes, preferences: saved, save: async value => { saved = structuredClone(value); },
+      sourceHistory: async () => history,
+    }, () => {});
+  }
+  let service = create();
+  await service.start();
+  await service.update([], 'track');
+  for (const group of saved.sources) {
+    delete group.snapshot.textFingerprint;
+  }
+  service = create();
+  async function changes(body) {
+    nodes.book.body = body;
+    await service.start();
+    return service.items().filter(item => item.rule === 'sourceChanged');
+  }
+  const linked = original.replace('量子门', '[[gate|量子门]]');
+  assert.equal((await changes(linked)).length, 0);
+  assert.equal((await changes(original.replace('量子门', '[[gate]]'))).length, 0);
+  for (const body of [linked.replace('量子门', '量子态'), linked.replace('$x$', '$y$'),
+    linked.replace('`量子门`', '`[[gate]]`'), original.replace('量子门', '[[book|量子门]]')]) {
+    assert.equal((await changes(body)).length, 2);
+  }
+  const revised = linked.replace('$x$', '$z$');
+  await service.update(await changes(revised), 'confirm');
+  const plain = revised.replace('[[gate|量子门]]', '量子门');
+  assert.equal((await changes(plain)).length, 0);
+  for (const group of saved.sources) {
+    delete group.snapshot.textFingerprint;
+  }
+  service = create();
+  assert.equal((await changes(plain)).length, 2);
+  history.push({ body: revised });
+  assert.equal((await changes(plain)).length, 0);
+  const single = await service.api('check_page', { page_id: 'gate' });
+  assert.ok(!single.issues.some(issue => issue.rule === 'sourceChanged'));
+  nodes.book.body += '新增';
+  service.invalidate(['book']);
+  await service.start(true);
+  assert.deepEqual(service.items().filter(item => item.rule === 'sourceChanged').map(item => item.id), ['term']);
+  assert.equal((await changes(original)).length, 2);
+});

@@ -38,7 +38,7 @@ export function externalLinkTitle(url) {
   return (url.startsWith('mailto:') ? '邮件链接：' : '网页链接：') + url;
 }
 
-export function knowledgeReferences(source) {
+export function knowledgeReferenceMatches(source) {
   if (!source.includes('[[')) {
     return [];
   }
@@ -52,8 +52,11 @@ export function knowledgeReferences(source) {
     },
   });
   return [...source.matchAll(/\[\[([^\]\n]+)\]\]/g)]
-    .filter(match => !excluded.some(([from, to]) => match.index >= from && match.index < to))
-    .map(match => knowledgeReferenceTarget(match[1]));
+    .filter(match => !excluded.some(([from, to]) => match.index >= from && match.index < to));
+}
+
+export function knowledgeReferences(source) {
+  return knowledgeReferenceMatches(source).map(match => knowledgeReferenceTarget(match[1]));
 }
 
 function renderCodeBlock(code, info = '') {

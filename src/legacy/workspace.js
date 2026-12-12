@@ -181,6 +181,10 @@ const healthPanel = createHealthPanel({
   preview: previewHealthEdit,
   compare: (id, target, section) => compareHealthPages(id, target, section).catch(error => toast(String(error))),
   versionFor: id => store.nodeVersion?.(id),
+  sourceHistory: id => {
+    const node = get(id);
+    return node.historyTotal ? store.readSourceHistory(id) : node.history;
+  },
   related: (id, section) => openKnowledgeLink(id, section).catch(error => toast(String(error))),
   async save(preferences) {
     const previous = persisted.healthPreferences;
