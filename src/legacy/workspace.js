@@ -40,6 +40,7 @@ import { createAutosave } from '../workspace/autosave.js';
 import { createContentNotices } from '../workspace/content-notices.js';
 import { createReadingHistory } from '../editor/reading-history.js';
 import { DEFAULT_UI_ZOOM, nextUiZoom, zoomShortcut, applyUiZoom, MIN_UI_ZOOM, MAX_UI_ZOOM } from '../workspace/ui-zoom.js';
+import { mountExercises } from '../workspace/paperdesk.js';
 import { createKnowledgeApi } from '../api/knowledge-api.js';
 import { modules, industries, statuses, attrs, initial as seed } from '../seed.js';
 import { validateSnapshot, planStockCSV } from '../storage/validation.js';
@@ -2004,15 +2005,21 @@ function relationView(node) {
 function sourcesView(n){let r=related(n).filter(c=>getModule(c.id)==='sources'||c.type==='source');return `<div class="section-head"><h2>参考资料</h2><span class="spacer"></span>${btn('关联已有资料','addRelation','link')}</div>${r.length?`<div class="panel">${r.map(c=>nodeRow(c,false)).join('')}</div>`:empty('尚无关联资料','本原型支持通过知识链接关联资料页面；PDF 附件管理将在正式版实现。','addRelation','关联知识')}`}
 function historyView(n){return `<div class="section-head"><h2>修改历史</h2><span class="spacer"></span></div>${n.history?.length?`<div class="panel">${n.history.map((r,i)=>`<div class="list-row"><span class="symbol">V${n.history.length-i}</span><div class="spacer"><strong>${E(r.reason)}</strong><div class="muted">${E(new Date(r.at).toLocaleString('zh-CN'))}</div></div>${btn('查看','revision:'+i,'history','plain')}${btn('恢复','restore:'+i,'','btn')}</div>`).join('')}</div>`:empty('暂无历史版本','修改并保存页面后，将记录修改前的内容。')}`}
 
+function exercisePanel() {
+  return '<section class="section" id="exercisePanel"><div class="section-head"><h2>PaperDesk · 相关练习</h2><button class="btn plain" data-refresh>刷新</button></div><div class="section-text" data-exercises></div></section>';
+}
+
 function renderArticle(node) {
   const tabs = [['overview','正文'],['children','子页面'],['relations','关联知识'],['sources','参考资料'],['history','历史']];
   if (node.type === 'chain') {
     tabs.splice(1,0,['chain','产业结构']);
   }
+  if (store.paperdeskQuestions) tabs.splice(-1, 0, ['exercises', '相关练习']);
   const header = head(node)+subTabs(tabs);
   if (isTerm(node) && dictionaryNavigation()) {
     return renderTerm(node);
   }
+  if (sub === 'exercises') return header + exercisePanel();
   if (sub === 'chain' && node.type === 'chain') {
     return header+chainView(node);
   }
@@ -2191,7 +2198,9 @@ function renderDictionary() {
 }
 function renderTerm(node) {
   const tabs = [['overview','释义'],['relations','关联知识'],['history','历史']];
+  if (store.paperdeskQuestions) tabs.splice(-1, 0, ['exercises', '相关练习']);
   const header = head(node) + subTabs(tabs);
+  if (sub === 'exercises') return header + exercisePanel();
   if (sub === 'relations') {
     return header + relationView(node);
   }
@@ -2518,7 +2527,10 @@ function restoreReadingPosition(position, context = readingContext()) {
   }
 }
 
+let releaseExercises;
 function renderPage() {
+  releaseExercises?.();
+  releaseExercises = null;
   dictionaryList.disconnect();
   const node = get(current);
   const page = $('page');
@@ -2593,6 +2605,9 @@ function renderPage() {
     html = node ? renderArticle(node) : renderHome();
   }
   page.innerHTML = html;
+  if (sub === 'exercises' && $('exercisePanel') && node) {
+    releaseExercises = mountExercises($('exercisePanel'), node.id, store, E, toast);
+  }
   if (current === 'settings' && sub === 'health') {
     healthPanel.mount();
   }
@@ -4662,6 +4677,21 @@ const knowledgeApi = createKnowledgeApi({
   },
 });
 await store.onKnowledgeRequest?.(knowledgeApi);
+await store.onLinkedPage?.(async id => {
+  if (!Object.hasOwn(nodes, id) || nodes[id].deleted) {
+    toast('关联页面不存在或已移入回收站');
+    return;
+  }
+  if (restoring || apiWriting || pendingConfirmation || $('modalRoot').children.length || hasUnsavedChain()) {
+    toast('请先完成当前操作，再打开关联页面');
+    return;
+  }
+  try {
+    await go(id, { refresh: true });
+  } catch (error) {
+    toast(String(error));
+  }
+});
 await store.onUiZoom?.(action => { void changeUiZoom(action); });
 await store.onCloseTab?.(() => {
   if (!restoring && !pendingConfirmation && !$('modalRoot').children.length) {

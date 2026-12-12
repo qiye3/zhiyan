@@ -323,3 +323,7 @@ mark.search-match { padding: 0; border-radius: 2px; animation: search-match-fade
 .search-count { display: flex; justify-content: space-between; padding: 0 10px 5px; }
 #searchHits { max-height: 52vh; overflow-y: auto; }
 #searchHits .spacer { min-width: 0; overflow-wrap: anywhere; }
+
+.exercise-link { width:100%; text-align:left; color:inherit; background:transparent; border:0; font:inherit; cursor:pointer; }
+.exercise-link .spacer { overflow-wrap:anywhere; }
+.exercise-link small { color:var(--muted); max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

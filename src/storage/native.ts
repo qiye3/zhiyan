@@ -42,6 +42,17 @@ export const nativeStore = {
     return listen<{requestId: string; delta?: string; text?: string; phase?: string}>('ai-stream', event => callback(event.payload));
   },
 
+  paperdeskQuestions: (id: string) => invoke('paperdesk_questions', { id }),
+  openPaperdesk: (id: string | null) => invoke('open_paperdesk', { id }),
+  async onLinkedPage(open: (id: string) => Promise<void>) {
+    async function receive() {
+      const id = await invoke<string | null>('take_linked_page');
+      if (id) await open(id);
+    }
+    await listen('paperdesk-page', receive);
+    await receive();
+  },
+
   async apiConnectionInfo() {
     return invoke<{ socketPath: string; scriptPath: string }>('knowledge_api_info');
   },

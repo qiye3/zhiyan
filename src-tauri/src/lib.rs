@@ -5,6 +5,7 @@ mod export;
 mod images;
 #[cfg(target_os = "macos")]
 mod menu;
+mod paperdesk;
 mod projection;
 mod storage;
 mod validation;
@@ -279,6 +280,7 @@ async fn export_file(app: tauri::AppHandle, file: String, text: String) -> Resul
 
 pub fn run() {
     let app = tauri::Builder::default()
+        .manage(paperdesk::PendingPage::default())
         .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol("zhiyan-image", |context, request| {
             let result = (|| -> Result<_, String> {
@@ -344,6 +346,9 @@ pub fn run() {
             restore_workspace,
             export_file,
             open_external,
+            paperdesk::paperdesk_questions,
+            paperdesk::open_paperdesk,
+            paperdesk::take_linked_page,
             open_backups,
             confirm_exit,
             enable_exit_guard
@@ -351,6 +356,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("无法启动知研应用");
     app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &event {
+            for url in urls {
+                paperdesk::receive(app, url.as_str());
+            }
+        }
         if let tauri::RunEvent::ExitRequested { api, .. } = event {
             let permission = app.state::<ExitPermission>();
             if permission.guard_ready.load(Ordering::SeqCst)
