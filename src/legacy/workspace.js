@@ -174,6 +174,7 @@ const healthPanel = createHealthPanel({
   hidden: () => healthTreeHidden,
   refreshTree: renderTree,
   top: () => { $('scroll').scrollTop = 0; },
+  scroll: () => $('scroll'),
   nodes: () => nodes,
   preferences: persisted.healthPreferences,
   editing: id => (edit && current === id) || sidePane.editingId === id,
@@ -1308,6 +1309,10 @@ async function applyAiWrite({ context, operation, plan, title, parent, verify })
     throw error;
   }
   readingHistory.record(node.id, previous, node.body, label);
+  // 检查建议按队列连续处理，保留当前筛选和导航历史。
+  if (verify && healthVisible() && sidePane.id !== node.id) {
+    return;
+  }
   if (current !== node.id && sidePane.id !== node.id) {
     await go(node.id);
   } else {
@@ -2847,27 +2852,31 @@ function searchResults(query, more = false) {
   if (!more) {
     $('searchHits').scrollTop = 0;
   }
-  let matches;
+  let visible;
+  let total;
   if (searchQuery) {
-    matches = pageSearch.search(all(), searchQuery, {
+    const result = pageSearch.first(all(), searchQuery, {
       field: searchField,
       root: searchRoot,
       getModule,
       localOnly: searchLocal,
-    });
+    }, searchLimit);
+    visible = result.rows;
+    total = result.total;
   } else {
-    matches = recent.map(get).filter(node => node && !node.deleted)
+    const matches = recent.map(get).filter(node => node && !node.deleted)
       .filter(node => searchField !== 'terms' || isTerm(node))
       .filter(node => !searchLocal || matchesSearchRoot(node))
       .map(node => ({ node, excerpt: '' }));
+    visible = matches.slice(0, searchLimit);
+    total = matches.length;
   }
-  const visible = matches.slice(0, searchLimit);
   searchSelection = more ? Math.max(0, Math.min(previousLimit, visible.length - 1)) : 0;
-  const count = searchQuery ? matches.length + ' 个结果' : '最近浏览';
+  const count = searchQuery ? total + ' 个结果' : '最近浏览';
   $('searchHits').innerHTML = `<div class="micro search-count">${count}<span>↑ ↓ 选择　↵ 打开</span></div>`
     + visible.map(searchRow).join('')
-    + (matches.length > searchLimit ? btn('显示更多结果', 'searchMore', 'down', 'plain') : '')
-    + (matches.length ? '' : '<div class="empty">没有找到匹配内容</div>');
+    + (total > searchLimit ? btn('显示更多结果', 'searchMore', 'down', 'plain') : '')
+    + (total ? '' : '<div class="empty">没有找到匹配内容</div>');
   if (more) {
     $('globalSearch').focus({ preventScroll: true });
     $('searchHits').querySelector('.search-hit[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -4587,6 +4596,7 @@ document.addEventListener('visibilitychange', () => {
 });
 const knowledgeApi = createKnowledgeApi({
   health: healthPanel.api,
+  knowledgeIndex,
   snapshot: state,
   versionFor: identifier => store.nodeVersion(identifier),
   editingId: () => edit ? current : sidePane.editingId,

@@ -1,3 +1,4 @@
+import { rankedResults } from './ranked-results.js';
 import { isTerm, normalizeTerm, termAliases } from './terms.js';
 import { searchTokens, findToken, searchAcronyms } from './search-query.js';
 import { createDictionaryDomains } from './dictionary-domains.js';
@@ -100,16 +101,23 @@ export function createPageSearch(getPages, getDomains) {
     return isTerm(node) && domains.contains(read(node).domain, root.title);
   }
 
-  function search(pages, text, { field = 'all', root, getModule, localOnly = false } = {}) {
+  function compare(left, right) {
+    return Number(right.rank === 0) - Number(left.rank === 0)
+      || Number(right.local) - Number(left.local)
+      || left.rank - right.rank
+      || collator.compare(left.node.title, right.node.title);
+  }
+
+  function first(pages, text, { field = 'all', root, getModule, localOnly = false } = {}, limit = Infinity) {
     const query = {
       tokens: searchTokens(text),
       needle: text.trim().toLowerCase(),
       normalized: normalizeTerm(text),
       acronyms: searchAcronyms(text),
     };
-    const results = [];
+    const results = rankedResults(compare, limit);
     if (!query.tokens.length) {
-      return results;
+      return results.finish();
     }
     const domains = root && domainsFor(pages);
     for (const node of pages) {
@@ -126,18 +134,21 @@ export function createPageSearch(getPages, getDomains) {
       if (localOnly && !local) {
         continue;
       }
-      const start = Math.max(0, match.position - 40);
-      const excerpt = match.position < 0 ? '' : node.body.slice(start, start + text.length + 110);
-      results.push({ node, ...match, local, excerpt });
+      results.add({ node, rank: match.rank, position: match.position, local });
     }
-    // 精确命中始终排在前面，再优先展示当前学科的结果。
-    return results.sort((left, right) => Number(right.rank === 0) - Number(left.rank === 0)
-      || Number(right.local) - Number(left.local)
-      || left.rank - right.rank
-      || collator.compare(left.node.title, right.node.title));
+    const result = results.finish();
+    for (const hit of result.rows) {
+      const start = Math.max(0, hit.position - 40);
+      hit.excerpt = hit.position < 0 ? '' : hit.node.body.slice(start, start + text.length + 110);
+    }
+    return result;
   }
 
-  return { search, invalidate, prepare, belongsTo, domainsFor, read };
+  function search(pages, text, options) {
+    return first(pages, text, options).rows;
+  }
+
+  return { first, search, invalidate, prepare, belongsTo, domainsFor, read };
 }
 
 export function searchPages(pages, text) {

@@ -158,3 +158,22 @@ test('reverse references update incrementally without reparsing or resolving unc
   invalidate(['source']);
   assert.deepEqual(related('newTarget'), []);
 });
+
+test('MCP 子页面包含公司，移动、回收和恢复仍保留原次序', () => {
+  const nodes = {
+    a: page('a', '公司', { parent: 'root', type: 'company' }),
+    b: page('b', '文章', { parent: 'root' }),
+  };
+  const index = createKnowledgeIndex(() => nodes);
+  assert.deepEqual(index.children('root'), [nodes.b]);
+  assert.deepEqual(index.allChildren('root'), [nodes.a, nodes.b]);
+  nodes.a.parent = 'next';
+  nodes.b.deleted = true;
+  index.invalidate(['a', 'b']);
+  assert.deepEqual(index.allChildren('root'), []);
+  assert.deepEqual(index.allChildren('next'), [nodes.a]);
+  nodes.a.parent = 'root';
+  nodes.b.deleted = false;
+  index.invalidate(['b', 'a']);
+  assert.deepEqual(index.allChildren('root'), [nodes.a, nodes.b]);
+});

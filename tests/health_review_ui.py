@@ -37,7 +37,12 @@ def main():
         page.locator('[data-health="reject"]').click()
         assert saved(page)['nodes']['derived']['body'] == body
         page.evaluate(submit, proposal)
-        page.locator('[data-health="preview"]').click()
+        next_proposal = dict(proposal, page_id='equipment', original='来源的段落', replacement='另一条建议')
+        page.evaluate(submit, next_proposal)
+        page.locator('[data-health="scan"]').click()
+        page.locator('#healthList').wait_for()
+        page.locator('[data-filter="text"]').fill('保留筛选')
+        page.locator('[data-health="preview"]').first.click()
         page.set_viewport_size({'width': 860, 'height': 700})
         assert page.locator('.ai-write-preview').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         assert page.locator('.ai-before').inner_text() == '词条原文'
@@ -48,8 +53,17 @@ def main():
         changed = saved(page)['nodes']['derived']
         assert changed['history'][0]['body'] == body
         assert changed['body'] == body.replace('词条原文', '编辑后内容')
-        page.locator('#titlebar [data-action="back"]').click()
-        page.locator('[data-health="scan"]').click()
+        page.locator('.ai-write-preview').wait_for(state='hidden')
+        remaining = page.locator('#healthCenter [data-health="preview"]')
+        assert remaining.count() == 1
+        assert '另一条建议' not in saved(page)['nodes']['equipment']['body']
+        page.locator('[data-filter="text"]').wait_for()
+        assert page.locator('[data-filter="text"]').input_value() == '保留筛选'
+        assert remaining.evaluate('button => document.activeElement === button')
+        remaining.click()
+        assert page.locator('.ai-before').inner_text() == '来源的段落'
+        page.locator('.ai-write-preview footer [data-preview="close"]').click()
+        page.locator('[data-health="reject"]').click()
         page.locator('[data-action="healthView:sources"]:enabled').click()
         page.locator('[data-health="pairs"]').click()
         page.locator('[data-filter="pairs"]').fill('样本来源')

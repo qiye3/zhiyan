@@ -83,30 +83,37 @@ function conceptKeys(page) {
   return result;
 }
 
-export function conceptGroups(pages) {
-  const groups = new Map();
-  for (const page of pages) {
-    for (const key of conceptKeys(page)) {
-      if (!groups.has(key)) {
-        groups.set(key, []);
-      }
-      groups.get(key).push(page);
+export function addConcepts(groups, page) {
+  for (const key of conceptKeys(page)) {
+    const existing = groups.get(key);
+    if (!existing) {
+      groups.set(key, page);
+    } else if (Array.isArray(existing)) {
+      existing.push(page);
+    } else {
+      groups.set(key, [existing, page]);
     }
   }
-  const matches = new Map();
-  for (const [key, group] of groups) {
-    if (group.length < 2) {
+}
+
+// 每组只需首篇和第一篇不同标题的文章，避免同名页面两两比较。
+export function matchConcepts(key, group, matches) {
+  if (!Array.isArray(group)) {
+    return;
+  }
+  const first = group[0];
+  const different = group.find(candidate => candidate.title !== first.title);
+  const reason = key.slice(0, key.indexOf(':'));
+  for (const page of group) {
+    if (matches.has(page.id) || (!different && isTerm(page))) {
       continue;
     }
-    for (const page of group) {
-      const other = group.find(candidate => candidate.id !== page.id && candidate.title !== page.title)
-        || group.find(candidate => candidate.id !== page.id);
-      if (!matches.has(page.id) && (other.title !== page.title || !isTerm(page))) {
-        matches.set(page.id, { reason: key.split(':')[0], other });
-      }
+    let other = first;
+    if (page.title === first.title) {
+      other = different || (page === first ? group[1] : first);
     }
+    matches.set(page.id, { reason, other });
   }
-  return matches;
 }
 
 export function qualityIssues(page, entry, index, incoming, concepts, report) {

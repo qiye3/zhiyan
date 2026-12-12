@@ -297,22 +297,42 @@ export function createHealthPanel(host) {
   function content() {
     const status = service.status();
     const ready = status.state === 'complete' || (status.state === 'running' && service.items().length > 0);
-    let main;
     if (!ready) {
-      main = introduction();
-    } else if (comparing && status.state === 'complete') {
-      main = pairList();
-    } else {
-      main = toolbar();
+      return introduction();
     }
-    return '<div id="healthReviews">' + reviewList() + '</div>' + main;
+    if (comparing && status.state === 'complete') {
+      return pairList();
+    }
+    return toolbar();
+  }
+
+  function refreshReviews(list) {
+    const scroll = host.scroll();
+    const position = scroll.scrollTop;
+    const previous = [...list.querySelectorAll('[data-health="preview"]')];
+    const remaining = new Set(service.reviews.entries().map(entry => entry.key));
+    const removed = previous.findIndex(button => !remaining.has(button.dataset.id));
+    list.innerHTML = reviewList();
+    scroll.scrollTop = position;
+    if (removed < 0) {
+      return;
+    }
+    const buttons = list.querySelectorAll('[data-health="preview"]');
+    const next = buttons[removed] || buttons[removed - 1];
+    // 等预览弹窗关闭后再移交焦点，避免页面自动滚回开头。
+    requestAnimationFrame(() => {
+      if (next?.isConnected && !document.querySelector('dialog[open]')) {
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: 'nearest' });
+      }
+    });
   }
 
   function render(mode) {
     const root = element();
     if (mode === 'reviews') {
       if (root) {
-        root.querySelector('#healthReviews').innerHTML = reviewList();
+        refreshReviews(root.querySelector('#healthReviews'));
       }
       return;
     }
@@ -333,7 +353,8 @@ export function createHealthPanel(host) {
       selecting = false;
     }
     if (root) {
-      root.innerHTML = content();
+      // 扫描进度与报告更新不重建建议队列。
+      root.querySelector('#healthReport').innerHTML = content();
       selectionBar();
       host.refreshTree();
     }
@@ -509,7 +530,7 @@ export function createHealthPanel(host) {
 
   return {
     mount, tree, choose,
-    html: () => `<section id="healthCenter">${content()}</section>`,
+    html: () => `<section id="healthCenter"><div id="healthReviews">${reviewList()}</div><div id="healthReport">${content()}</div></section>`,
     invalidate: service.invalidate,
     api: service.api,
     restore(preferences) {

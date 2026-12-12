@@ -1,5 +1,5 @@
 import { knowledgeReferences } from '../editor/markdown.js';
-import { conceptGroups, isSourceLine, qualityIssues, selectPages, sourceRecord } from './quality.js';
+import { addConcepts, matchConcepts, isSourceLine, qualityIssues, selectPages, sourceRecord } from './quality.js';
 import { resolveKnowledgeReference, parseSectionReference, knowledgeReferenceTarget } from '../editor/knowledge-reference.js';
 import { documentSections } from '../workspace/sections.js';
 import { isTerm, normalizeTerm, termAliases } from '../workspace/terms.js';
@@ -32,27 +32,31 @@ export const rules = {
   alias: ['terms', 'review', '别名有多个含义'],
 };
 
-function addName(map, name, page) {
-  if (!map.has(name)) {
-    map.set(name, new Set());
-  }
-  map.get(name).add(page);
+function createScanIndex(get, resolve, baselines, versionFor) {
+  return {
+    get, resolve, baselines, versionFor,
+    titles: new Set(), terms: new Map(), children: new Set(),
+    sections: new Map(), sources: new Map(), concepts: new Map(),
+  };
 }
 
-function indexNames(pages) {
-  const titles = new Map();
-  const terms = new Map();
-  const children = new Set();
-  for (const page of pages) {
-    children.add(page.parent);
-    addName(titles, page.title, page);
-    if (isTerm(page)) {
-      for (const name of [page.title, ...termAliases(page)]) {
-        addName(terms, normalizeTerm(name), page);
-      }
-    }
+function indexPage(index, groups, page) {
+  index.children.add(page.parent);
+  index.titles.add(page.title);
+  addConcepts(groups, page);
+  if (!isTerm(page)) {
+    return;
   }
-  return { titles, terms, children };
+  const names = new Set([page.title, ...termAliases(page)].map(normalizeTerm));
+  for (const name of names) {
+    const existing = index.terms.get(name);
+    if (!existing) {
+      index.terms.set(name, { first: page });
+      continue;
+    }
+    existing.members ??= [existing.first];
+    existing.members.push(page);
+  }
 }
 
 function checkTerm(page, terms, report) {
@@ -66,13 +70,17 @@ function checkTerm(page, terms, report) {
   const names = new Set([title, ...termAliases(page).map(normalizeTerm)]);
   for (const name of names) {
     const matches = terms.get(name);
-    if (matches.size < 2) {
+    if (!matches.members) {
       continue;
     }
-    const others = [...matches].filter(other => other !== page);
-    const sameTitle = name === title && others.some(other => normalizeTerm(other.title) === title);
-    const examples = others.slice(0, 3).map(other => other.title).join('、');
-    const group = JSON.stringify([name, [...matches].map(match => match.id).sort()]);
+    if (!matches.group) {
+      matches.group = JSON.stringify([name, matches.members.map(match => match.id).sort()]);
+      matches.titleCount = matches.members.filter(other => normalizeTerm(other.title) === name).length;
+    }
+    const sameTitle = name === title && matches.titleCount > 1;
+    const examples = matches.members.slice(0, 4).filter(other => other !== page)
+      .slice(0, 3).map(other => other.title).join('、');
+    const group = matches.group;
     report(sameTitle ? 'duplicate' : 'alias', 0, '“' + name + '”也指向 ' + examples + '，可能属于不同领域', { group });
   }
 }
@@ -233,7 +241,14 @@ function appendQuality(page, entry, index, incoming, concepts, issues) {
 }
 
 export function checkPage(page, { pages, get, resolve, baselines = new Map(), versionFor }) {
-  const index = { ...indexNames(pages), get, resolve, sections: new Map(), sources: new Map(), baselines, versionFor };
+  const index = createScanIndex(get, resolve, baselines, versionFor);
+  const groups = new Map();
+  for (const other of pages) {
+    indexPage(index, groups, other);
+  }
+  for (const [key, group] of groups) {
+    matchConcepts(key, group, index.concepts);
+  }
   const entry = inspectPage(page, index);
   const incoming = new Set();
   if (!isTerm(page) && !entry.outgoing.size && page.body.trim()) {
@@ -248,7 +263,7 @@ export function checkPage(page, { pages, get, resolve, baselines = new Map(), ve
       }
     }
   }
-  appendQuality(page, entry, index, incoming, conceptGroups(pages), entry.issues);
+  appendQuality(page, entry, index, incoming, index.concepts, entry.issues);
   return entry.issues;
 }
 
@@ -260,10 +275,10 @@ export async function scanLibrary({
   if (signal.aborted) {
     return null;
   }
-  const index = { ...indexNames(pages), get, resolve, sections: new Map(), sources: new Map(), baselines, versionFor };
+  const index = createScanIndex(get, resolve, baselines, versionFor);
   const incoming = new Set();
-  const concepts = conceptGroups(pages);
-  const scoped = new Set(selected.map(page => page.id));
+  const groups = new Map();
+  const scoped = selected === pages ? null : new Set(selected.map(page => page.id));
   const issues = [];
   const cache = new Map();
   // 范围外页面没有旧名称缓存，改名时需重新解析范围内所有引用。
@@ -274,20 +289,35 @@ export async function scanLibrary({
   let checked = 0;
   let completed = 0;
   let started = performance.now();
-  // 范围外只读取关联，避免把外部引用的页面误判为孤立。
+  // 索引构建和汇总也要让出主线程，尤其是只复查少数页面时。
+  async function pause() {
+    progress(completed);
+    await new Promise(resume => setTimeout(resume, 0));
+    started = performance.now();
+  }
+
   for (const page of pages) {
-    if (!needIncoming || scoped.has(page.id)) {
-      continue;
+    indexPage(index, groups, page);
+    if (needIncoming && scoped && !scoped.has(page.id)) {
+      collectIncoming(page, resolve, incoming);
     }
-    collectIncoming(page, resolve, incoming);
     if (performance.now() - started >= 10) {
-      await new Promise(resume => setTimeout(resume, 0));
+      await pause();
       if (signal.aborted) {
         return null;
       }
-      started = performance.now();
     }
   }
+  for (const [key, group] of groups) {
+    matchConcepts(key, group, index.concepts);
+    if (performance.now() - started >= 10) {
+      await pause();
+      if (signal.aborted) {
+        return null;
+      }
+    }
+  }
+  groups.clear();
   for (const page of selected) {
     if (signal.aborted) {
       return null;
@@ -306,16 +336,20 @@ export async function scanLibrary({
     }
     completed += 1;
     if (performance.now() - started >= 10) {
-      progress(completed);
-      await new Promise(resume => setTimeout(resume, 0));
-      started = performance.now();
+      await pause();
     }
   }
   if (signal.aborted) {
     return null;
   }
   for (const page of selected) {
-    appendQuality(page, cache.get(page.id), index, incoming, concepts, issues);
+    appendQuality(page, cache.get(page.id), index, incoming, index.concepts, issues);
+    if (performance.now() - started >= 10) {
+      await pause();
+      if (signal.aborted) {
+        return null;
+      }
+    }
   }
   const order = { error: 0, review: 1, tip: 2 };
   issues.sort((left, right) => order[left.level] - order[right.level]);

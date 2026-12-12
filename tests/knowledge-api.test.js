@@ -256,3 +256,21 @@ test('skipping backups keeps batch validation, failed-save recovery and update h
   assert.equal(harness.data.nodes.equipment.body, '新的研究');
   assert.equal(harness.backups.length, 0);
 });
+
+test('MCP 分页在同名、排序值和精确命中并存时保持顺序', () => {
+  const data = workspace();
+  for (let index = 0; index < 140; index++) {
+    const id = 'rank_sample_' + index;
+    const title = index === 118 ? '专用测试' : '专用测试 ' + (index % 5);
+    data.nodes[id] = { ...data.nodes.equipment, id, title, sortOrder: index % 7 };
+  }
+  const ordered = Object.values(data.nodes).filter(page => page.title.startsWith('专用测试'))
+    .sort((left, right) => left.sortOrder - right.sortOrder)
+    .sort((left, right) => Number(right.title === '专用测试') - Number(left.title === '专用测试')
+      || left.title.localeCompare(right.title, 'zh-CN'));
+  for (const offset of [0, 30, 120]) {
+    const result = searchKnowledgePages(data, { query: '专用测试', offset }, versionFor);
+    assert.deepEqual(result.pages.map(page => page.id), ordered.slice(offset, offset + 30).map(page => page.id));
+    assert.equal(result.total, 140);
+  }
+});

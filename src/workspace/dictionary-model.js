@@ -11,6 +11,7 @@ export function createDictionaryModel(getNodes) {
   const pending = new Set();
   let rescan = false;
   let orderedPages = null;
+  let orderedEntries = null;
   let domains = null;
   let searchCache = null;
   let groupCache = null;
@@ -21,6 +22,7 @@ export function createDictionaryModel(getNodes) {
     if (!page || page.deleted || !isTerm(page)) {
       if (entries.delete(identifier)) {
         orderedPages = null;
+        orderedEntries = null;
         domains = null;
         searchCache = null;
         groupCache = null;
@@ -37,7 +39,8 @@ export function createDictionaryModel(getNodes) {
     if (!namesChanged && !contentChanged && !domainChanged && !replaced) {
       return;
     }
-    const entry = {
+    const entry = previous || {};
+    Object.assign(entry, {
       page,
       title: page.title,
       aliases,
@@ -46,11 +49,12 @@ export function createDictionaryModel(getNodes) {
       body: page.body,
       names: namesChanged ? [page.title, ...termAliases(page)].map(normalizeTerm) : previous.names,
       text: contentChanged ? null : previous.text,
-    };
+    });
     entries.set(identifier, entry);
     searchCache = null;
     if (namesChanged || replaced) {
       orderedPages = null;
+      orderedEntries = null;
       groupCache = null;
     }
     if (domainChanged) {
@@ -64,6 +68,7 @@ export function createDictionaryModel(getNodes) {
       source = current;
       entries.clear();
       orderedPages = null;
+      orderedEntries = null;
       domains = null;
       searchCache = null;
       groupCache = null;
@@ -88,8 +93,8 @@ export function createDictionaryModel(getNodes) {
   function pages() {
     ensureSource();
     if (!orderedPages) {
-      orderedPages = [...entries.values()].map(entry => entry.page)
-        .sort((left, right) => titleCollator.compare(left.title, right.title));
+      orderedEntries = [...entries.values()].sort((left, right) => titleCollator.compare(left.title, right.title));
+      orderedPages = orderedEntries.map(entry => entry.page);
     }
     return orderedPages;
   }
@@ -111,18 +116,20 @@ export function createDictionaryModel(getNodes) {
         return searchCache.pages;
       }
       const domainLookup = domain ? domainIndex() : null;
-      const selected = domainLookup ? ordered.filter(page => domainLookup.contains(entries.get(page.id).domain, domain)) : ordered;
-      let result = selected;
-      if (query.trim()) {
-        const matchRank = termMatcher(query);
+      let result = ordered;
+      if (query.trim() || domainLookup) {
+        const matchRank = query.trim() ? termMatcher(query) : null;
         const ranks = [[], [], []];
-        for (const page of selected) {
-          const rank = matchRank(entries.get(page.id));
+        for (const entry of orderedEntries) {
+          if (domainLookup && !domainLookup.contains(entry.domain, domain)) {
+            continue;
+          }
+          const rank = matchRank ? matchRank(entry) : 0;
           if (rank >= 0) {
-            ranks[rank].push(page);
+            ranks[rank].push(entry.page);
           }
         }
-        result = ranks.flat();
+        result = ranks[0].concat(ranks[1], ranks[2]);
       }
       searchCache = { query, domain, pages: result };
       return result;

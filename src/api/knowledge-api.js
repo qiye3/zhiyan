@@ -1,3 +1,4 @@
+import { rankedResults } from '../workspace/ranked-results.js';
 import { healthTools } from '../health/service.js';
 import { resolveKnowledgeReference } from '../editor/knowledge-reference.js';
 import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
@@ -8,6 +9,8 @@ import { parseTermImport } from './term-import.js';
 import { validateSnapshot } from '../storage/validation.js';
 import { isTerm, termAliases } from '../workspace/terms.js';
 import { knowledgeReferences } from '../editor/markdown.js';
+
+const titleOrder = new Intl.Collator('zh-CN');
 
 function pagePath(snapshot, page) {
   const titles = [page.title];
@@ -20,7 +23,7 @@ function pagePath(snapshot, page) {
   return titles.join(' / ');
 }
 
-export function searchKnowledgePages(snapshot, arguments_, versionFor) {
+export function searchKnowledgePages(snapshot, arguments_, versionFor, index) {
   const { query = '', parent_id, limit = 30, offset = 0 } = arguments_;
   if (typeof query !== 'string' || !Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw new Error('query 必须是字符串，limit 必须为 1–100 的整数');
@@ -32,20 +35,26 @@ export function searchKnowledgePages(snapshot, arguments_, versionFor) {
     requirePage(snapshot, parent_id);
   }
   const normalized = query.toLocaleLowerCase();
-  const matches = Object.values(snapshot.nodes).filter(page => !page.deleted
+  const candidates = index?.pages() ?? Object.values(snapshot.nodes);
+  const matches = candidates.filter(page => !page.deleted
     && (parent_id === undefined || page.parent === parent_id)
-    && [page.id, page.title, page.code || '', ...(isTerm(page) ? termAliases(page) : [])].some(value => value.toLocaleLowerCase().includes(normalized)));
-  let ordered = sortTreePages(matches);
-  if (!query && parent_id === null) {
-    const roots = directorySiblings(snapshot.nodes, null);
-    ordered = [...roots, ...ordered.filter(page => !isDirectoryPage(page, snapshot.nodes))];
-  }
+    && (!normalized || [page.id, page.title, page.code || '', ...(isTerm(page) ? termAliases(page) : [])]
+      .some(value => value.toLocaleLowerCase().includes(normalized))));
+  let ordered;
   if (query || parent_id === undefined) {
-    ordered.sort((left, right) => {
-      const leftExact = [left.id, left.title, left.code].includes(query);
-      const rightExact = [right.id, right.title, right.code].includes(query);
-      return Number(rightExact) - Number(leftExact) || left.title.localeCompare(right.title, 'zh-CN');
-    });
+    const ranked = rankedResults((left, right) => Number(right.exact) - Number(left.exact)
+      || titleOrder.compare(left.page.title, right.page.title)
+      || (left.page.sortOrder ?? Number.MAX_SAFE_INTEGER) - (right.page.sortOrder ?? Number.MAX_SAFE_INTEGER), offset + limit);
+    for (const page of matches) {
+      ranked.add({ page, exact: page.id === query || page.title === query || page.code === query });
+    }
+    ordered = ranked.finish().rows.map(entry => entry.page);
+  } else {
+    ordered = sortTreePages(matches);
+    if (parent_id === null) {
+      const roots = directorySiblings(snapshot.nodes, null);
+      ordered = [...roots, ...ordered.filter(page => !isDirectoryPage(page, snapshot.nodes))];
+    }
   }
   return {
     total: matches.length,
@@ -65,7 +74,7 @@ export function searchKnowledgePages(snapshot, arguments_, versionFor) {
   };
 }
 
-export function readKnowledgePage(snapshot, identifier, versionFor) {
+export function readKnowledgePage(snapshot, identifier, versionFor, index) {
   const page = requirePage(snapshot, identifier);
   const result = {
     id: page.id,
@@ -79,7 +88,7 @@ export function readKnowledgePage(snapshot, identifier, versionFor) {
     icon: page.icon ?? null,
     sort_order: page.sortOrder ?? null,
     reorderable: isDirectoryPage(page, snapshot.nodes),
-    children: sortTreePages(Object.values(snapshot.nodes)
+    children: sortTreePages(index?.allChildren(identifier) ?? Object.values(snapshot.nodes)
       .filter(child => !child.deleted && child.parent === page.id))
       .map(child => ({
         id: child.id,
@@ -235,10 +244,18 @@ export function planMarkdownImports(snapshot, documents, versionFor, editingId, 
   }
   validateSnapshot(updated);
   const knowledgeIndex = createKnowledgeIndex(() => updated.nodes);
+  // 永久 ID 优先。整批只有 ID 引用时，无需为所有页面建立一次性名称索引。
+  function resolve(target) {
+    const direct = Object.hasOwn(updated.nodes, target) && updated.nodes[target];
+    if (direct && !direct.deleted) {
+      return direct;
+    }
+    return knowledgeIndex.resolve(target);
+  }
   for (const result of results) {
     result.path = pagePath(updated, updated.nodes[result.id]);
     result.unresolved_references = knowledgeReferences(updated.nodes[result.id].body)
-      .filter(reference => !resolveKnowledgeReference(reference, target => knowledgeIndex.resolve(target)).page);
+      .filter(reference => !resolveKnowledgeReference(reference, resolve).page);
   }
   return { changes, results };
 }
@@ -289,10 +306,10 @@ export function createKnowledgeApi(runtime) {
     }
     const snapshot = runtime.snapshot();
     if (tool === 'search_pages') {
-      return searchKnowledgePages(snapshot, arguments_, runtime.versionFor);
+      return searchKnowledgePages(snapshot, arguments_, runtime.versionFor, runtime.knowledgeIndex);
     }
     if (tool === 'get_page') {
-      return readKnowledgePage(snapshot, arguments_.page_id, runtime.versionFor);
+      return readKnowledgePage(snapshot, arguments_.page_id, runtime.versionFor, runtime.knowledgeIndex);
     }
     if (tool === 'list_icons') {
       return { icons: Object.keys(builtInIcons).map(id => ({ id })), image_max_bytes: 512 * 1024 };

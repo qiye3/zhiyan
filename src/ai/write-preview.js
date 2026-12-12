@@ -12,6 +12,7 @@ export function openWritePreview(host) {
   const input = dialog.querySelector('#aiWriteContent');
   if (host.reason) {
     dialog.classList.add('health-preview');
+    dialog.querySelector('footer .muted').textContent = '应用后留在检查中心，可从页面历史恢复';
     operation.disabled = true;
     operation.closest('label').hidden = true;
     const line = context.body.slice(0, context.from).split('\n').length;

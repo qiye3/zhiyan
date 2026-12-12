@@ -165,6 +165,12 @@ export function createKnowledgeIndex(getNodes) {
       }
       return activePages;
     },
+    // MCP 还需要公司档案，保留完整子列表，沿用节点原始次序。
+    allChildren(parent) {
+      ensureSource();
+      return [...(parents.get(parent) || [])].map(id => entries.get(id))
+        .sort((left, right) => left.ordinal - right.ordinal).map(entry => entry.page);
+    },
     children(parent) {
       ensureSource();
       if (!childLists.has(parent)) {

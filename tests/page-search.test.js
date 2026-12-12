@@ -67,3 +67,16 @@ test('全局搜索与词典共享裸分支的唯一归属，分支重名后不�
   search.invalidate(['second']);
   assert.equal(hits().length, 0);
 });
+
+test('前缀分页与全部搜索保持相同的排名、摘要、同名顺序和总数', () => {
+  const pages = Array.from({ length: 700 }, (_, index) =>
+    page(String(index), index % 4 ? '研究 ' + (index % 29) : '研究', '研究笔记 ' + index));
+  const search = createPageSearch();
+  const options = { root: { id: 'local' }, getModule: id => Number(id) % 3 ? 'local' : 'other' };
+  const all = search.search(pages, '研究', options);
+  for (const limit of [1, 30, 60, 512, 540]) {
+    const result = search.first(pages, '研究', options, limit);
+    assert.equal(result.total, all.length);
+    assert.deepEqual(result.rows, all.slice(0, limit));
+  }
+});
