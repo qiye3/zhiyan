@@ -22,3 +22,6 @@
 .health-topic summary small { margin-left: 10px; color: var(--muted); white-space: nowrap; }
 .health-topic[open] summary { color: var(--accent); }
 .health-folders button:disabled { opacity: .6; cursor: default; }
+.health-track { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); }
+.health-track button { color: var(--accent); }
+.health-status { overflow-wrap: anywhere; }

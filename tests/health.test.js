@@ -16,7 +16,7 @@ function scan(pages, signal = new AbortController().signal) {
   });
 }
 
-test('解析正文和简释，跳过代码、合法公式、空目录和公司', async () => {
+test('解析正文和简释，空目录单列，跳过代码、合法公式和公司', async () => {
   const pages = [
     page('safe', '得到\n\n$$\nx^2\n$$\n\n`[[ghost]] TODO`\n\n~~~\n[[ghost]] $bad\n~~~'),
     page('open', '~~~js\nlet value'),
@@ -27,7 +27,10 @@ test('解析正文和简释，跳过代码、合法公式、空目录和公司',
   ];
   const original = structuredClone(pages);
   const { issues } = await scan(pages);
-  assert.deepEqual(issues.map(issue => issue.rule).sort(), ['blank','codeOpen','inlineOpen','mathError','mathOpen','truncated']);
+  assert.deepEqual(issues.map(issue => issue.rule).sort(), [
+    'blank', 'codeOpen', 'emptyFolder', 'inlineOpen', 'isolated', 'isolated', 'isolated', 'isolated',
+    'mathError', 'mathOpen', 'truncated', 'unsourced',
+  ]);
   assert.equal(issues.find(issue => issue.rule === 'mathError').field, '简释');
   assert.deepEqual(pages, original);
 });
@@ -41,8 +44,8 @@ test('区分回收站、歧义、无效小节和重名小节，保留定位偏�
   ];
   const result = await scan(pages);
   assert.equal(result.total, 4);
-  assert.equal(result.affected, 1);
-  assert.deepEqual(result.issues.map(issue => issue.rule).sort(), ['ambiguous','deleted','deleted','missing','section','section']);
+  assert.equal(result.affected, 3);
+  assert.deepEqual(result.issues.map(issue => issue.rule).sort(), ['ambiguous','deleted','deleted','isolated','isolated','missing','section','section']);
   const missing = result.issues.find(issue => issue.rule === 'missing');
   assert.equal(missing.line, 3);
   assert.equal(missing.offset, body.indexOf('[[missing]]'));
@@ -52,13 +55,13 @@ test('词条按规范化别名识别多义词，不改写词条，取消不返�
   const term = { term_entry: '1', term_aliases: 'PE' };
   const pages = [page('市盈率', '', { props: term }), page('私募股权', '', { props: { ...term, term_aliases: 'ＰＥ' } })];
   const result = await scan(pages);
-  assert.deepEqual(result.issues.map(issue => issue.rule).sort(), ['alias','alias','definition','definition','domain','domain']);
+  assert.deepEqual(result.issues.map(issue => issue.rule).sort(), ['alias','alias','definition','definition','domain','domain','unsourced','unsourced']);
   assert.equal(await scan(pages, AbortSignal.abort()), null);
 });
 
 test('只提示占位句，忽略有说明的省略和合法反斜杠公式', async () => {
   const result = await scan([page('x', '此处省略了常数。\\(a^2\\)\n\n此处省略\n\n未闭合 \\(x')]);
-  assert.deepEqual(result.issues.map(issue => issue.rule).sort(), ['inlineOpen', 'placeholder']);
+  assert.deepEqual(result.issues.map(issue => issue.rule).sort(), ['inlineOpen', 'isolated', 'placeholder']);
 });
 
 test('按依赖复查目标新建、改名、删除、别名与小节变化，无关页复用上次结果', async () => {
@@ -75,7 +78,7 @@ test('按依赖复查目标新建、改名、删除、别名与小节变化，�
       assert.equal(report.cache.get('c'), previous.get('c'));
     }
     previous = report.cache;
-    return report.issues.filter(issue => issue.id === 'a').map(issue => issue.rule);
+    return report.issues.filter(issue => issue.id === 'a' && issue.category === 'links').map(issue => issue.rule);
   }
   assert.deepEqual(await run(), ['missing', 'missing']);
   nodes.b = page('b', '# 标题', { props: { term_entry: '1', term_aliases: '别名' } });

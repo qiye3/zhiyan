@@ -2,7 +2,7 @@ import { categories, rules, severity } from './scanner.js';
 import { createHealthService } from './service.js';
 
 const views = { open: '全部问题', planned: '待补专题', ignored: '已忽略' };
-const icons = { open: 'grid', planned: 'clock', ignored: 'checkcircle', content: 'file', math: 'sigma', links: 'link', terms: 'dictionary' };
+const icons = { open: 'grid', planned: 'clock', ignored: 'checkcircle', content: 'file', math: 'sigma', links: 'link', terms: 'dictionary', sources: 'book', structure: 'network' };
 
 export function createHealthPanel(host) {
   const { escape, icon, element } = host;
@@ -62,7 +62,10 @@ export function createHealthPanel(host) {
       return status.message;
     }
     const time = new Date(status.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    return time + ' 检查 · ' + status.total.toLocaleString() + ' 页';
+    const { domain, directory_id } = status.scope;
+    const range = [host.get(directory_id)?.title, domain].filter(Boolean).join(' / ');
+    const prefix = range ? range + ' · ' : '';
+    return prefix + time + ' 检查 · ' + status.total.toLocaleString() + ' 页';
   }
 
   function control(action, label, symbol, extra = '') {
@@ -72,6 +75,18 @@ export function createHealthPanel(host) {
   function tabs(key, choices, selectedKey) {
     return Object.entries(choices).map(([value, label]) =>
       `<button data-health="${key}" data-value="${value}" aria-pressed="${value === selectedKey}">${label}</button>`).join('');
+  }
+
+  function sourceToolbar() {
+    const status = service.status();
+    if (category !== 'sources' || status.state !== 'complete') {
+      return '';
+    }
+    if (!status.untracked) {
+      return '<small class="muted">扫描时比较已记录的来源。指定小节的链接只比较对应小节。</small>';
+    }
+    return `<div class="health-track"><span>有 ${status.untracked} 条来源关系尚未记录。记录后，内容变化时会提示复核。</span>
+      <button class="plain" data-health="track">记录当前版本</button></div>`;
   }
 
   function toolbar() {
@@ -96,8 +111,9 @@ export function createHealthPanel(host) {
         <small class="health-status">${escape(statusText())}</small>
         ${view === 'open' ? control('filters', '筛选问题类型', 'filter', 'aria-pressed="' + showFilters + '"') : ''}
         ${control('bulk', selecting ? '退出批量管理' : '批量管理', selecting ? 'x' : 'checkcircle')}
-        ${control('scan', service.status().state === 'running' ? '取消扫描' : '重新扫描',
+        ${control('scan', service.status().state === 'running' ? '取消扫描' : '重新扫描全库',
           service.status().state === 'running' ? 'x' : 'history')}</div>
+      ${sourceToolbar()}
       <div class="dictionary-controls">
         <div class="dictionary-search"><input class="input" type="search" data-filter="text" aria-label="筛选问题" placeholder="搜索页面、目录或问题" value="${escape(query)}"></div>
         ${host.hidden() ? `<div class="dictionary-domain-row">${tabs('view', { open: views.open, ...categories, planned: views.planned, ignored: views.ignored }, category || view)}</div>` : ''}
@@ -117,6 +133,8 @@ export function createHealthPanel(host) {
       math: '定界符与公式语法',
       links: '页面、小节与手动关联',
       terms: '简释、领域与别名',
+      sources: '词条来源与小节更新',
+      structure: '孤立页面、空目录与重复概念',
     };
     return `<div class="page-head"><h1>知识库检查</h1>
         <button class="btn primary" data-health="scan">${icon(running ? 'x' : 'search')}${running ? '取消扫描' : '开始扫描'}</button></div>
@@ -126,6 +144,23 @@ export function createHealthPanel(host) {
       ${Object.entries(categories).map(([key, name]) => `<div class="list-row">${icon(icons[key])}
         <span class="spacer">${name}</span><span class="muted">${descriptions[key]}</span></div>`).join('')}
       </div></section>`;
+  }
+
+  function relatedActions(item) {
+    const id = item.issue_id;
+    if (item.source) {
+      const date = new Date(item.previous.time).toLocaleDateString('zh-CN');
+      return `<span class="muted">上次记录 ${escape(date)}</span>
+        <button class="plain" data-health="related" data-id="${id}">查看来源</button>
+        <button class="plain" data-health="confirm" data-id="${id}">已核对</button>`;
+    }
+    if (item.relatedId) {
+      return `<button class="plain" data-health="related" data-id="${id}">查看相似页面</button>`;
+    }
+    if (item.group && view === 'open') {
+      return `<button class="plain" data-health="polysemy" data-id="${id}">确认整组为多义词</button>`;
+    }
+    return '';
   }
 
   function row(item) {
@@ -149,6 +184,7 @@ export function createHealthPanel(host) {
         <div>${escape(item.detail)}</div>
         ${item.excerpt ? `<p>${escape(item.excerpt)}</p>` : ''}
         <div class="row"><button class="plain" data-health="open" data-id="${id}">${icon('arrow')}定位原文</button>
+        ${relatedActions(item)}
         ${item.rule === 'missing' && view === 'open' ? `<button class="plain" data-health="target" data-id="${id}">同一目标</button>` : ''}
         <button class="plain" data-health="single" data-id="${id}">${view === 'open' ? '忽略' : view === 'planned' ? '恢复整个专题' : '恢复'}</button></div>
       </div></div>`;
@@ -247,6 +283,9 @@ export function createHealthPanel(host) {
     saving = true;
     try {
       await service.update(items, action);
+      if (action === 'track') {
+        host.toast('已记录来源版本');
+      }
     } catch (error) {
       host.toast('设置未保存：' + String(error));
     } finally {
@@ -266,6 +305,14 @@ export function createHealthPanel(host) {
       } else {
         void service.start();
       }
+      return;
+    }
+    if (health === 'related') {
+      host.related(item.source?.id || item.relatedId, item.source?.section);
+      return;
+    }
+    if (health === 'track' || health === 'confirm' || health === 'polysemy') {
+      void save(item ? [item] : [], health);
       return;
     }
     if (health === 'open') {

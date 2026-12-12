@@ -175,6 +175,8 @@ const healthPanel = createHealthPanel({
   top: () => { $('scroll').scrollTop = 0; },
   nodes: () => nodes,
   preferences: persisted.healthPreferences,
+  versionFor: id => store.nodeVersion?.(id),
+  related: (id, section) => openKnowledgeLink(id, section).catch(error => toast(String(error))),
   async save(preferences) {
     const previous = persisted.healthPreferences;
     persisted.healthPreferences = preferences;
@@ -2393,7 +2395,7 @@ function renderSettings() {
   if (sub === 'health') {
     return healthPanel.html();
   }
-  const health = settingsRow('知识库健康检查', '正文、公式、链接与词典', btn('打开检查中心', 'sub:health', 'checkcircle'));
+  const health = settingsRow('知识库健康检查', '正文、公式、链接、词典、来源与结构', btn('打开检查中心', 'sub:health', 'checkcircle'));
   const appearance = settingsRow('外观','纯黑模式和主题色',btn(dark ? '切换浅色' : '切换深色','themeToggle',dark ? 'sun' : 'moon')) + themeSettings() + highlightSettings();
   const zoom = settingsRow('界面缩放', '', zoomControls());
   const tabs = settingsRow('<label for="tabLimit">标签页上限</label>','',`<input class="input tab-limit-input" id="tabLimit" type="number" min="1" step="1" value="${tabLimit}" aria-label="最大打开标签页数量">`);

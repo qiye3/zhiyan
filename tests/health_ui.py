@@ -23,6 +23,10 @@ def main():
         for index in range(85):
             identifier = f'health_{index}'
             data['nodes'][identifier] = dict(data['nodes']['equipment'], id=identifier, title=f'病例 {index}', body='[[health_missing]]')
+        data['nodes']['derived'] = dict(
+            data['nodes']['equipment'], id='derived', title='示例派生词条', body='- 来源：[[equipment#验收]]',
+            props={'term_entry': '1', 'term_domain': '数学', 'term_definition': '示例'},
+        )
         page = load_page(browser, preview, {KEY: json.dumps(data)}, resume=False)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -30,6 +34,10 @@ def main():
         page.locator('[data-action="sub:health"]').click()
         page.locator('[data-health="scan"]').click()
         page.locator('#healthList').wait_for()
+        page.locator('[data-action="healthView:sources"]').click()
+        page.locator('[data-health="track"]').click()
+        page.wait_for_function("JSON.parse(memory['zhiyan-workspace-development-v1']).healthPreferences.sources.length > 0")
+        assert any('derived' in group['ids'] for group in saved(page)['healthPreferences']['sources'])
         page.locator('[data-action="healthView:links"]').click()
         search = page.locator('[data-filter="text"]')
         search.fill('health_missing')

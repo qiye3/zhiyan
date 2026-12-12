@@ -1,11 +1,18 @@
+import { knowledgeReferences } from '../editor/markdown.js';
+import { conceptGroups, isSourceLine, qualityIssues, selectPages, sourceRecord } from './quality.js';
 import { resolveKnowledgeReference, parseSectionReference, knowledgeReferenceTarget } from '../editor/knowledge-reference.js';
 import { documentSections } from '../workspace/sections.js';
 import { isTerm, normalizeTerm, termAliases } from '../workspace/terms.js';
 import { checkText } from './content.js';
 
-export const categories = { content: '正文', math: '公式', links: '链接', terms: '词典' };
+export const categories = { content: '正文', math: '公式', links: '链接', terms: '词典', sources: '来源', structure: '结构' };
 export const severity = { error: '错误', review: '待复核', tip: '建议' };
 export const rules = {
+  sourceChanged: ['sources', 'review', '来源已更新'],
+  unsourced: ['sources', 'tip', '词条未注明来源'],
+  isolated: ['structure', 'tip', '孤立页面'],
+  emptyFolder: ['structure', 'tip', '空目录'],
+  concept: ['structure', 'review', '疑似重复概念'],
   blank: ['content', 'tip', '正文为空'],
   codeOpen: ['content', 'error', '代码块未闭合'],
   placeholder: ['content', 'tip', '占位文字'],
@@ -65,7 +72,8 @@ function checkTerm(page, terms, report) {
     const others = [...matches].filter(other => other !== page);
     const sameTitle = name === title && others.some(other => normalizeTerm(other.title) === title);
     const examples = others.slice(0, 3).map(other => other.title).join('、');
-    report(sameTitle ? 'duplicate' : 'alias', 0, '“' + name + '”也指向 ' + examples + '，可能属于不同领域');
+    const group = JSON.stringify([name, [...matches].map(match => match.id).sort()]);
+    report(sameTitle ? 'duplicate' : 'alias', 0, '“' + name + '”也指向 ' + examples + '，可能属于不同领域', { group });
   }
 }
 
@@ -83,20 +91,22 @@ function checkTarget(target, page, index, report, offset) {
     report(rule, offset, name);
     return;
   }
+  let heading;
   if (link.section) {
     const id = link.page.id;
     if (!index.sections.has(id)) {
       index.sections.set(id, documentSections(link.page.body));
     }
     const { title, occurrence } = parseSectionReference(link.section);
-    const exists = index.sections.get(id).some(heading =>
+    heading = index.sections.get(id).find(heading =>
       heading.occurrence === occurrence && normalizeTerm(heading.title) === normalizeTerm(title));
-    if (!exists) {
+    if (!heading) {
       report('section', offset, target);
     }
   } else if (link.page === page) {
     report('self', offset, '链接指向当前页面');
   }
+  return { page: link.page, valid: !link.section || !!heading, heading };
 }
 
 function pageKeys(page) {
@@ -107,38 +117,55 @@ function pageKeys(page) {
   return names.map(normalizeTerm);
 }
 
+function reporter(page, issues, field, text) {
+  return (rule, offset, detail, metadata) => {
+    const [category, level, label] = rules[rule];
+    const line = text ? text.slice(0, offset).split('\n').length : 0;
+    const excerpt = text.slice(Math.max(0, offset - 26), offset + 80).trim();
+    issues.push({
+      ...metadata, id: page.id, title: page.title, field, rule, category, level, label, line, offset,
+      detail: detail.slice(0, 200), excerpt, query: text.slice(offset, offset + 42),
+    });
+  };
+}
+
 function inspectPage(page, index) {
   const keys = pageKeys(page);
   const dependencies = new Set(keys);
   const issues = [];
-  function reporter(field, text) {
-    return (rule, offset, detail) => {
-      const [category, level, label] = rules[rule];
-      const line = text ? text.slice(0, offset).split('\n').length : 0;
-      const excerpt = text.slice(Math.max(0, offset - 26), offset + 80).trim();
-      issues.push({
-        id: page.id, title: page.title, field, rule, category, level, label, line, offset,
-        detail: detail.slice(0, 200), excerpt, query: text.slice(offset, offset + 42),
-      });
-    };
-  }
-  function checkLink(target, offset, report) {
+  const outgoing = new Set();
+  const sources = new Map();
+  let hasSource = false;
+  function checkLink(target, offset, report, visible) {
     const name = knowledgeReferenceTarget(target);
     dependencies.add(normalizeTerm(name));
     dependencies.add(normalizeTerm(name.split('#')[0]));
-    checkTarget(target, page, index, report, offset);
+    const link = checkTarget(target, page, index, report, offset);
+    if (!link || link.page.id === page.id) {
+      return;
+    }
+    outgoing.add(link.page.id);
+    if (report === bodyReport && isTerm(page) && isSourceLine(visible, offset)) {
+      hasSource = true;
+      if (link.valid) {
+        const source = sourceRecord(link.page, link.heading, index);
+        sources.set(source.key, { source, offset });
+      }
+    }
   }
-  const report = reporter('正文', page.body);
+  const bodyReport = reporter(page, issues, '正文', page.body);
   if (!page.body.trim() && !isTerm(page) && ['article', 'note'].includes(page.type) && !index.children.has(page.id)) {
-    report('blank', 0, '该页面没有正文或子页');
+    bodyReport('blank', 0, '该页面没有正文或子页');
   }
-  checkText(page.body, report, checkLink);
+  const visible = checkText(page.body, bodyReport, checkLink) || '';
   if (isTerm(page)) {
-    checkTerm(page, index.terms, reporter('词条信息', ''));
+    hasSource ||= /^#{1,6} +(?:资料来源|来源|参考文献|出处|原文展开)[ \t]*\r?\n\s*[^#\s]/m.test(visible)
+      || /^\s*(?:[-*+]\s*)?(?:来源|资料来源|出处)[:：]\s*\S/m.test(visible);
+    checkTerm(page, index.terms, reporter(page, issues, '词条信息', ''));
     const definition = page.props.term_definition || '';
-    checkText(definition, reporter('简释', definition), checkLink);
+    checkText(definition, reporter(page, issues, '简释', definition), checkLink);
   }
-  const relation = reporter('手动关联', '');
+  const relation = reporter(page, issues, '手动关联', '');
   for (const id of page.relations) {
     dependencies.add(normalizeTerm(id));
     const target = index.get(id);
@@ -146,9 +173,11 @@ function inspectPage(page, index) {
       relation(target ? 'deleted' : 'missing', 0, target?.title || id);
     } else if (target.id === page.id) {
       relation('self', 0, '手动关联指向当前页面');
+    } else {
+      outgoing.add(id);
     }
   }
-  return { keys, dependencies, issues, parent: page.parent };
+  return { keys, dependencies, issues, sources, outgoing, hasSource, parent: page.parent };
 }
 
 // 使用变更前后的名称，覆盖改名、别名消歧和已删除目标。父页可能随子页移动变成空页。
@@ -174,23 +203,92 @@ function affectedKeys(changed, previous, get) {
   return names;
 }
 
-export function checkPage(page, { pages, get, resolve }) {
-  return inspectPage(page, { ...indexNames(pages), get, resolve, sections: new Map() }).issues;
+function collectIncoming(page, resolve, incoming) {
+  const references = knowledgeReferences(page.body);
+  if (isTerm(page)) {
+    references.push(...knowledgeReferences(page.props.term_definition || ''));
+  }
+  for (const reference of references) {
+    const target = resolveKnowledgeReference(reference, resolve).page;
+    if (target && target.id !== page.id) {
+      incoming.add(target.id);
+    }
+  }
+  for (const id of page.relations) {
+    if (id !== page.id) {
+      incoming.add(id);
+    }
+  }
+}
+
+function appendQuality(page, entry, index, incoming, concepts, issues) {
+  qualityIssues(page, entry, index, incoming, concepts, reporter(page, issues, '页面', ''));
+  for (const { source, offset } of entry.sources.values()) {
+    const previous = index.baselines.get(JSON.stringify([page.id, source.key]));
+    if (previous && previous.fingerprint !== source.fingerprint) {
+      const report = reporter(page, issues, '正文', page.body);
+      report('sourceChanged', offset, source.title, { source, previous });
+    }
+  }
+}
+
+export function checkPage(page, { pages, get, resolve, baselines = new Map(), versionFor }) {
+  const index = { ...indexNames(pages), get, resolve, sections: new Map(), sources: new Map(), baselines, versionFor };
+  const entry = inspectPage(page, index);
+  const incoming = new Set();
+  if (!isTerm(page) && !entry.outgoing.size && page.body.trim()) {
+    for (const other of pages) {
+      const text = other.body + (other.props.term_definition || '');
+      if (!other.relations.includes(page.id) && !text.includes(page.id) && !text.includes(page.title)) {
+        continue;
+      }
+      collectIncoming(other, resolve, incoming);
+      if (incoming.has(page.id)) {
+        break;
+      }
+    }
+  }
+  appendQuality(page, entry, index, incoming, conceptGroups(pages), entry.issues);
+  return entry.issues;
 }
 
 // 只读访问当前页面。编辑、导入或整库恢复时由工作区取消，避免发布混合版本的报告。
-export async function scanLibrary({ pages, get, resolve, signal, progress, previous, changed }) {
+export async function scanLibrary({
+  pages, get, resolve, signal, progress, previous, changed, scope = {},
+  baselines = new Map(), versionFor, selected = selectPages(pages, get, scope),
+}) {
   if (signal.aborted) {
     return null;
   }
-  const index = { ...indexNames(pages), get, resolve, sections: new Map() };
+  const index = { ...indexNames(pages), get, resolve, sections: new Map(), sources: new Map(), baselines, versionFor };
+  const incoming = new Set();
+  const concepts = conceptGroups(pages);
+  const scoped = new Set(selected.map(page => page.id));
   const issues = [];
   const cache = new Map();
-  const keys = previous && changed ? affectedKeys(changed, previous, get) : null;
+  // 范围外页面没有旧名称缓存，改名时需重新解析范围内所有引用。
+  const outsideChanged = changed && [...changed].some(id => !previous?.has(id));
+  const reuse = previous && changed && !(outsideChanged && (scope.directory_id || scope.domain));
+  const keys = reuse ? affectedKeys(changed, previous, get) : null;
+  const needIncoming = selected.some(page => !isTerm(page) && ['article', 'note'].includes(page.type));
   let checked = 0;
   let completed = 0;
   let started = performance.now();
+  // 范围外只读取关联，避免把外部引用的页面误判为孤立。
   for (const page of pages) {
+    if (!needIncoming || scoped.has(page.id)) {
+      continue;
+    }
+    collectIncoming(page, resolve, incoming);
+    if (performance.now() - started >= 10) {
+      await new Promise(resume => setTimeout(resume, 0));
+      if (signal.aborted) {
+        return null;
+      }
+      started = performance.now();
+    }
+  }
+  for (const page of selected) {
     if (signal.aborted) {
       return null;
     }
@@ -200,6 +298,9 @@ export async function scanLibrary({ pages, get, resolve, signal, progress, previ
       checked += 1;
     }
     cache.set(page.id, entry);
+    for (const id of entry.outgoing) {
+      incoming.add(id);
+    }
     for (const issue of entry.issues) {
       issues.push(issue);
     }
@@ -213,7 +314,10 @@ export async function scanLibrary({ pages, get, resolve, signal, progress, previ
   if (signal.aborted) {
     return null;
   }
+  for (const page of selected) {
+    appendQuality(page, cache.get(page.id), index, incoming, concepts, issues);
+  }
   const order = { error: 0, review: 1, tip: 2 };
   issues.sort((left, right) => order[left.level] - order[right.level]);
-  return { issues, cache, checked, total: pages.length, time: new Date(), affected: new Set(issues.map(issue => issue.id)).size };
+  return { issues, cache, checked, total: selected.length, time: new Date(), affected: new Set(issues.map(issue => issue.id)).size };
 }

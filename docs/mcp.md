@@ -248,8 +248,12 @@ MCP stdio 服务支持 `initialize`、`ping`、`tools/list`、`tools/call`，支
 ## 知识库健康检查
 
 - 调用 `scan_library` 启动全库扫描，使用 `get_scan_status` 查询进度。状态为 idle、running、complete 或 stale。已有扫描运行时返回其进度。
-- 完成后用 `list_health_issues` 读取结果。state 默认为 open，可选 planned 或 ignored。可按 category（content、math、links、terms）、level（error、review、tip）及 page_id 筛选。offset 从 0 开始，limit 默认 30，最大 100，next_offset 为空表示结束。
+- 完成后用 `list_health_issues` 读取结果。state 默认为 open，可选 planned 或 ignored。可按 category（content、math、links、terms、sources、structure）、level（error、review、tip）及 page_id 筛选。offset 从 0 开始，limit 默认 30，最大 100，next_offset 为空表示结束。
 - 用 `get_health_issue` 传入 issue_id 获取详情。报告刷新或分类调整后请重新获取 ID。
 - `check_page` 按 page_id 独立检查单页。`recheck_issues` 复查上次有问题的页及受更改影响的页，没有报告时执行全库扫描。
 
 以上操作与检查中心共享本次会话的扫描结果，不写入正文或分类。编辑后会自动增量复查，重启后需重新扫描。
+
+`scan_library` 和 `list_health_issues` 均支持 `directory_id`（包含目录自身和后代）及 `domain`（词条学科及其子领域，如“数学 / 概率论”），同时提供时取交集。扫描与界面共用报告，状态中的 scope 表示当前范围，untracked 表示未记录的来源关系数。列表过滤只在当前报告内生效。复查沿用当前范围，再次调用无参数的 scan_library 可恢复全库范围。
+
+可用 rule 指定 sourceChanged、unsourced、emptyFolder、isolated 或 concept。来源更新详情包含 source（当前来源页面、章节及版本）和 previous（上次记录的内容指纹、版本及时间）。初次记录和核对通过应用“来源”分类完成。

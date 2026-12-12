@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "zhiyan-knowledge",
-    "version": "0.10.1"
+    "version": "0.10.2"
   },
   "tools": [
     {
@@ -509,10 +509,21 @@
     },
     {
       "name": "scan_library",
-      "description": "异步启动全库只读检查。用 get_scan_status 查询进度，完成后调用 list_health_issues。",
+      "description": "异步只读检查全库或指定目录、词条学科。范围同时指定时取交集。用 get_scan_status 查询进度。",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "directory_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "目录自身及其后代页面"
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "description": "词条所属学科，含子领域，如数学 / 概率论"
+          }
+        },
         "additionalProperties": false
       },
       "annotations": {
@@ -547,7 +558,9 @@
               "content",
               "math",
               "links",
-              "terms"
+              "terms",
+              "sources",
+              "structure"
             ]
           },
           "level": {
@@ -578,6 +591,21 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "directory_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "目录自身及其后代页面"
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "description": "词条所属学科，含子领域，如数学 / 概率论"
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "检查规则，例如 sourceChanged、isolated 或 concept"
           }
         },
         "additionalProperties": false

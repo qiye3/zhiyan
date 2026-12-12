@@ -18,13 +18,77 @@ test('检查接口隔离忽略和待补状态，报告刷新后拒绝过期问�
   const item = (await call('list_health_issues', { category: 'links' })).issues[0];
   assert.equal((await call('get_health_issue', item)).detail, 'future');
   await service.update(service.items(), 'plan');
-  assert.equal((await call('list_health_issues', {})).total, 0);
+  assert.equal((await call('list_health_issues', { category: 'links' })).total, 0);
   assert.equal((await call('list_health_issues', { state: 'planned' })).total, 1);
   await assert.rejects(call('get_health_issue', item), /已更新/);
   await service.update(service.items(), 'restore');
   await service.update(service.items(), 'ignore');
   nodes.a.body = '[[new]]';
   await call('recheck_issues', {});
-  assert.equal((await call('list_health_issues', {})).total, 1);
+  assert.equal((await call('list_health_issues', { category: 'links' })).total, 1);
   await assert.rejects(call('check_page', { page_id: '__proto__' }), /有效/);
+});
+
+test('按学科和目录追踪来源，保留跨范围引用，按小节与词条分别确认', async () => {
+  const base = { type: 'article', props: {}, relations: [], body: '示例' };
+  const props = { term_entry: '1', term_definition: '算法', term_domain: '数学 / 应用' };
+  const nodes = {
+    root: { ...base, id: 'root', title: '目录', type: 'module' },
+    book: { ...base, id: 'book', title: '教材', body: '# A\n内容\n# B\n说明' },
+    a: { ...base, id: 'a', parent: 'root', title: '最小二乘分析', props, body: '- 来源：[[book#A]]' },
+    b: { ...base, id: 'b', parent: 'root', title: '最小二乘分析法', props, body: '## 原文展开\n[[book]]\n## 相关概念\n[[a]]' },
+    c: { ...base, id: 'c', parent: 'root', title: '局部' },
+    d: { ...base, id: 'd', title: '外部', body: '[[c]]' },
+  };
+  const index = createKnowledgeIndex(() => nodes);
+  let saved;
+  function create() {
+    return createHealthService({
+      pages: index.pages, get: id => nodes[id], resolve: name => index.resolve(name),
+      nodes: () => nodes, preferences: saved, save: async value => { saved = value; },
+    }, () => {});
+  }
+  const service = create();
+  await service.start(false, { directory_id: 'root' });
+  assert.equal(service.status().total, 4);
+  assert.equal(service.status().untracked, 2);
+  assert.equal(service.api('list_health_issues', { rule: 'isolated' }).total, 0);
+  assert.equal(service.api('list_health_issues', { rule: 'concept', domain: '数学' }).total, 2);
+  assert.throws(() => service.api('scan_library', { directory_id: '__proto__' }), /目录/);
+  await service.update([], 'track');
+  nodes.book.body += '有变动';
+  const restored = create();
+  await restored.start(false, { domain: '数学', directory_id: 'root' });
+  assert.equal(restored.status().total, 2);
+  const changes = () => restored.items().filter(item => item.rule === 'sourceChanged');
+  assert.deepEqual(changes().map(item => item.id), ['b']);
+  await restored.update(changes(), 'confirm');
+  assert.equal(changes().length, 0);
+  nodes.book.body = '# A\n新内容\n# B\n说明有变动';
+  restored.invalidate(['book']);
+  await restored.start(true);
+  assert.deepEqual(changes().map(item => item.id), ['a', 'b']);
+  await restored.update([changes()[0]], 'confirm');
+  assert.deepEqual(changes().map(item => item.id), ['b']);
+});
+
+test('确认多义词只覆盖同一组成员', async () => {
+  const nodes = {};
+  const index = createKnowledgeIndex(() => nodes);
+  const service = createHealthService({
+    pages: index.pages, get: id => nodes[id], resolve: name => index.resolve(name),
+    nodes: () => nodes, save: async () => {},
+  }, () => {});
+  function add(id) {
+    nodes[id] = { id, title: id, type: 'article', body: '', relations: [], props: { term_entry: '1', term_aliases: 'PE' } };
+    index.invalidate([id]);
+  }
+  add('市盈率');
+  add('私募股权');
+  await service.start();
+  await service.update([service.items().find(item => item.rule === 'alias')], 'polysemy');
+  assert.equal(service.api('list_health_issues', { rule: 'alias', state: 'ignored' }).total, 2);
+  add('聚乙烯');
+  await service.start();
+  assert.equal(service.api('list_health_issues', { rule: 'alias' }).total, 3);
 });

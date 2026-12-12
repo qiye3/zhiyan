@@ -65,7 +65,7 @@ export function checkText(text, report, checkLink) {
   }
   const visible = visibleText(text, report);
   for (const match of visible.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
-    checkLink(text.slice(match.index + 2, match.index + match[0].length - 2), match.index, report);
+    checkLink(text.slice(match.index + 2, match.index + match[0].length - 2), match.index, report, visible);
   }
   for (const match of visible.matchAll(/\b(?:TODO|TBD|FIXME)\b|待补充|此处省略/gi)) {
     if (match[0] === '此处省略' && !/^[。！…\s]*$/.test(visible.slice(match.index + 4).split('\n')[0])) {
@@ -83,4 +83,5 @@ export function checkText(text, report, checkLink) {
   for (const match of visible.matchAll(/\$\$|\$(?=[A-Za-z\\{])/g)) {
     report('inlineOpen', match.index, '疑似未闭合的公式，或定界符两侧有多余空格');
   }
+  return visible;
 }
