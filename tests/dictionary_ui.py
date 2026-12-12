@@ -94,6 +94,7 @@ def main():
         page.locator('#termDefinition').fill('从阅读中积累的解释。')
         page.locator('[data-action="saveTerm"]').click()
         page.get_by_role('dialog', name='词条释义').wait_for()
+        wait_saved(page)
         assert page.locator('#page h1').inner_text() == '风险因素'
         added = next(node for node in saved(page)['nodes'].values() if node['title'] == '未收录概念')
         assert added['relations'] == ['risk_section']

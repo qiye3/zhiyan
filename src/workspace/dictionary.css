@@ -29,13 +29,18 @@
 .dictionary-row strong { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dictionary-row small, .dictionary-alias-target { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dictionary-row small { font-size: 12px; }
-.dictionary-row p { margin-top: 4px; color: var(--muted); line-height: 1.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 列表只占一行，公式保留渲染结构，不撑高按行预留的滚动空间。 */
+.dictionary-row .dictionary-definition { margin-top: 4px; line-height: 1.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dictionary-definition > * { display: inline; margin: 0; padding: 0; }
+.dictionary-definition .md-math-block { display: inline-block; margin: 0; padding: 0; overflow: visible; vertical-align: middle; }
+.dictionary-definition .katex-display { display: inline-block; margin: 0; }
 .dictionary-row > svg { color: var(--accent); fill: currentColor; width: 15px; height: 15px; }
 .dictionary-row .spacer { min-width: 0; }
 .dictionary-row .tag { max-width: 110px; overflow: hidden; text-overflow: ellipsis; display: block; }
 .dictionary-empty { padding: 22px 0; color: var(--faint); }
 .term-introduction { margin-bottom: 22px; }
-.term-definition { margin-top: 16px; line-height: 1.9; font-size: 16px; white-space: pre-line; }
+.term-definition.markdown-preview { margin-top: 16px; line-height: 1.9; font-size: 16px; color: var(--ink); }
+.term-definition p { white-space: pre-line; }
 .term-definition-input { width: 100%; resize: vertical; }
 .term-related { margin-top: 30px; }
 .term-popover { position: fixed; z-index: 90; width: 350px; max-width: calc(100vw - 16px); max-height: min(500px,calc(100vh - 16px)); overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }

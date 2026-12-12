@@ -1978,8 +1978,9 @@ function dictionaryRow(node, entry = null) {
   const title = entry?.isAlias
     ? `<strong>${E(entry.label)}</strong><span class="dictionary-alias-target">→ ${E(node.title)}</span>`
     : `<strong>${E(node.title)}</strong>${aliases ? `<small>${E(aliases)}</small>` : ''}`;
+  const definition = renderKnowledgePreview({ props: node.props }, 180, reference => knowledgeIndex.resolve(reference));
   return `<button class="dictionary-row" data-action="go:${E(node.id)}" data-node-id="${E(node.id)}">
-    <span class="spacer"><span class="dictionary-row-title" title="${E(node.title + (aliases ? ' · ' + aliases : ''))}">${title}${collections.dots(node.id)}</span><p>${E(node.props.term_definition || '')}</p></span>
+    <div class="spacer"><span class="dictionary-row-title" title="${E(node.title + (aliases ? ' · ' + aliases : ''))}">${title}${collections.dots(node.id)}</span><div class="dictionary-definition markdown-preview">${definition}</div></div>
     ${node.props.term_domain ? `<span class="tag">${E(node.props.term_domain)}</span>` : ''}${fav.has(node.id) ? I('star') : ''}
   </button>`;
 }
@@ -2137,7 +2138,7 @@ function renderTerm(node) {
   const linked = node.relations.map(get).filter(page => page && !page.deleted);
   return header + `<section class="term-introduction">
     <div class="row wrap">${node.props.term_domain ? `<span class="tag accent">${E(node.props.term_domain)}</span>` : ''}${aliases}<span class="spacer"></span>${btn('编辑词条信息','termInfo:'+node.id,'info','plain')}</div>
-    ${node.props.term_definition ? `<p class="term-definition">${E(node.props.term_definition)}</p>` : ''}</section>
+    ${node.props.term_definition ? `<div class="term-definition markdown-preview">${md(node.props.term_definition)}</div>` : ''}</section>
     ${node.body ? `<article class="doc">${md(node.body,true)}</article>` : `<div class="dictionary-empty">${btn('补充详细说明','edit','edit','plain')}</div>`}
     <section class="section term-related"><div class="section-head"><h2>关联条目</h2>${btn('添加关联','addRelation','plus','plain')}</div>${linked.map(page => nodeRow(page,false)).join('')}</section>`;
 }
