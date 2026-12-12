@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "zhiyan-knowledge",
-    "version": "0.10.2"
+    "version": "0.10.3"
   },
   "tools": [
     {
@@ -670,6 +670,53 @@
       },
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "propose_health_edit",
+      "description": "提交一条待用户预览的正文修改建议，不修改正文。先用 get_page 读取版本和原文。在本次知研会话的检查中心由用户决定是否应用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "original": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000,
+            "description": "在原页面正文中唯一出现的连续 Markdown 片段"
+          },
+          "replacement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000,
+            "description": "替换该片段的 Markdown"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "page_id",
+          "expected_version",
+          "original",
+          "replacement",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
       }

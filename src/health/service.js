@@ -1,8 +1,9 @@
+import { createReviewQueue, sourcePairs } from './review.js';
 import { selectPages } from './quality.js';
 import { checkPage, scanLibrary } from './scanner.js';
 
 export const healthTools = new Set([
-  'scan_library', 'get_scan_status', 'list_health_issues',
+  'propose_health_edit', 'scan_library', 'get_scan_status', 'list_health_issues',
   'get_health_issue', 'check_page', 'recheck_issues',
 ]);
 
@@ -28,6 +29,7 @@ function packSources(snapshots) {
 }
 
 export function createHealthService(host, onChange) {
+  const reviews = createReviewQueue(host, () => onChange('reviews'));
   let report = null;
   let active = null;
   let message = '';
@@ -54,6 +56,7 @@ export function createHealthService(host, onChange) {
   }
 
   function restore(preferences) {
+    reviews.clear();
     baselines = new Map();
     scope = {};
     for (const { key, ids, snapshot } of preferences?.sources || []) {
@@ -235,6 +238,9 @@ export function createHealthService(host, onChange) {
   }
 
   function api(tool, args) {
+    if (tool === 'propose_health_edit') {
+      return reviews.submit(args);
+    }
     if (tool === 'get_scan_status') {
       return status();
     }
@@ -292,7 +298,8 @@ export function createHealthService(host, onChange) {
   }
 
   return {
-    start, update, invalidate, api, restore, status,
+    start, update, invalidate, api, restore, status, reviews,
+    pairs: () => report && !dirty.size ? sourcePairs(report.cache, host.get) : [],
     cancel: () => cancel('已取消扫描'),
     items: () => report && !dirty.size ? report.items : [],
   };

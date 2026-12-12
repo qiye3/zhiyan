@@ -9,7 +9,7 @@
 .health-toolbar { margin-top: 5px; }
 #healthSelection { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
 .health-group { margin: 19px 0 3px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.health-entry .health-row { width: 100%; text-align: left; padding: 11px 4px; }
+#healthCenter .health-row { width: 100%; text-align: left; padding: 11px 4px; }
 .health-row .spacer, .health-row .truncate { display: block; min-width: 0; }
 .health-row strong { font-size: 14px; font-weight: 550; }
 .health-row .meta { font-size: 12px; margin-top: 2px; color: var(--muted); }
@@ -25,3 +25,15 @@
 .health-track { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); }
 .health-track button { color: var(--accent); }
 .health-status { overflow-wrap: anywhere; }
+.health-reviews { margin-bottom: 18px; }
+.health-reviews summary { cursor: pointer; color: var(--accent); padding: 8px 0; font-size: 14px; }
+.health-reviews small { color: var(--muted); margin-left: 8px; }
+.health-reviews .plain, #healthPairs .health-label { flex-shrink: 0; }
+.health-reason { color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
+#healthPairs .health-row { border-bottom: 1px solid var(--line); }
+.health-preview .ai-write-target { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.health-preview .health-reason { margin: 6px 0 0; line-height: 1.6; }
+@media (min-width: 700px) {
+  .health-preview .ai-diff { grid-template-columns: 1fr 1fr; }
+  .health-preview .ai-diff pre { height: 35vh; min-height: 190px; }
+}

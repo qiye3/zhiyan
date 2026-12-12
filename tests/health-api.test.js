@@ -92,3 +92,34 @@ test('确认多义词只覆盖同一组成员', async () => {
   await service.start();
   assert.equal(service.api('list_health_issues', { rule: 'alias' }).total, 3);
 });
+
+test('MCP 修改建议仅进入会话队列，拒绝歧义、过期页面与编辑中的正文', async () => {
+  const page = { id: 'a', title: '样本', body: '原文片段，原文结尾' };
+  const nodes = { a: page };
+  let version = 3;
+  let editing = false;
+  const service = createHealthService({
+    get: id => nodes[id], nodes: () => nodes, versionFor: () => version, editing: () => editing,
+  }, () => {});
+  const call = createKnowledgeApi({ health: service.api, blocked: () => false, flush: async () => {} });
+  const proposal = { page_id: 'a', expected_version: 3, original: '原文片段', replacement: '建议片段', reason: '纠正定义' };
+  const submit = overrides => call('propose_health_edit', { ...proposal, ...overrides });
+  await assert.rejects(submit({ original: '原文' }), /恰好出现一次/);
+  await assert.rejects(submit({ expected_version: 2 }), /版本已变化/);
+  await assert.rejects(submit({ page_id: '__proto__' }), /不存在/);
+  editing = true;
+  await assert.rejects(submit(), /正在编辑/);
+  editing = false;
+  const result = await submit();
+  assert.equal(result.state, 'pending');
+  assert.equal(page.body, '原文片段，原文结尾');
+  const queue = service.reviews;
+  assert.equal(queue.verify(result.proposal_id).context.selected, '原文片段');
+  version += 1;
+  assert.throws(() => queue.verify(result.proposal_id), /版本已变化/);
+  version -= 1;
+  page.body += '新增内容';
+  assert.throws(() => queue.verify(result.proposal_id), /正文已变化/);
+  service.restore({});
+  assert.equal(queue.entries().length, 0);
+});

@@ -257,3 +257,19 @@ MCP stdio 服务支持 `initialize`、`ping`、`tools/list`、`tools/call`，支
 `scan_library` 和 `list_health_issues` 均支持 `directory_id`（包含目录自身和后代）及 `domain`（词条学科及其子领域，如“数学 / 概率论”），同时提供时取交集。扫描与界面共用报告，状态中的 scope 表示当前范围，untracked 表示未记录的来源关系数。列表过滤只在当前报告内生效。复查沿用当前范围，再次调用无参数的 scan_library 可恢复全库范围。
 
 可用 rule 指定 sourceChanged、unsourced、emptyFolder、isolated 或 concept。来源更新详情包含 source（当前来源页面、章节及版本）和 previous（上次记录的内容指纹、版本及时间）。初次记录和核对通过应用“来源”分类完成。
+
+## 提交正文修改建议
+
+用 get_page 读取正文和 version，再调用 propose_health_edit。original 必须是正文中只出现一次的连续 Markdown 原文。若有多处匹配，请增加上下文并在 replacement 里保留相应上下文。
+
+```json
+{
+  "page_id": "example_note",
+  "expected_version": 3,
+  "original": "原文中的完整句子。",
+  "replacement": "修订后的完整句子。",
+  "reason": "补充适用条件。"
+}
+```
+
+返回 state 为 pending 表示建议已送达检查中心。该接口不修改正文，不调用模型。用户在知研中预览后自行决定是否应用。队列仅当前会话有效，上限 50 条。页面版本变化会让旧建议失效，同页多处修改可合并为一个连续片段或在应用后重新读取页面。

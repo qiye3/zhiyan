@@ -1,3 +1,4 @@
+import { openWritePreview } from '../ai/write-preview.js';
 import { createHealthPanel } from '../health/panel.js';
 import { createDictionaryModel } from '../workspace/dictionary-model.js';
 import { createDictionaryList } from '../workspace/dictionary-list.js';
@@ -175,6 +176,9 @@ const healthPanel = createHealthPanel({
   top: () => { $('scroll').scrollTop = 0; },
   nodes: () => nodes,
   preferences: persisted.healthPreferences,
+  editing: id => (edit && current === id) || sidePane.editingId === id,
+  preview: previewHealthEdit,
+  compare: (id, target, section) => compareHealthPages(id, target, section).catch(error => toast(String(error))),
   versionFor: id => store.nodeVersion?.(id),
   related: (id, section) => openKnowledgeLink(id, section).catch(error => toast(String(error))),
   async save(preferences) {
@@ -1255,7 +1259,7 @@ function aiBodyFor(id) {
   return get(id)?.body;
 }
 
-async function applyAiWrite({ context, operation, plan, title, parent }) {
+async function applyAiWrite({ context, operation, plan, title, parent, verify }) {
   if (restoring || apiWriting || treeMoveBusy) {
     throw new Error('请等待当前知识库操作完成');
   }
@@ -1275,6 +1279,7 @@ async function applyAiWrite({ context, operation, plan, title, parent }) {
     await go(id);
     return;
   }
+  verify?.();
   const node = get(context.id);
   if (!node || node.deleted || aiBodyFor(node.id) !== context.body) {
     throw new Error('笔记已变化，请重新打开修改预览');
@@ -1291,7 +1296,9 @@ async function applyAiWrite({ context, operation, plan, title, parent }) {
   }
   await hydrateHistory(node.id);
   const previous = node.body;
-  snapshot(node, '应用 AI 修改前');
+  verify?.();
+  const label = verify ? '检查建议' : 'AI 修改';
+  snapshot(node, '应用' + label + '前');
   node.body = plan.body;
   try {
     await persist([node.id]);
@@ -1300,7 +1307,7 @@ async function applyAiWrite({ context, operation, plan, title, parent }) {
     node.history.shift();
     throw error;
   }
-  readingHistory.record(node.id, previous, node.body, 'AI 修改');
+  readingHistory.record(node.id, previous, node.body, label);
   if (current !== node.id && sidePane.id !== node.id) {
     await go(node.id);
   } else {
@@ -2369,6 +2376,32 @@ function changeUiZoom(action) {
     }
   }).catch(error => toast('界面缩放操作未完成：' + String(error)));
   return zoomUpdate;
+}
+
+async function compareHealthPages(id, target, section) {
+  if (!get(id) || get(id).deleted || !get(target) || get(target).deleted) {
+    throw new Error('页面已移除，请重新扫描');
+  }
+  if (sidePane.editingId) {
+    throw new Error('请先结束右栏编辑再对照');
+  }
+  await go(id, { navigationSection: termNavigationSection(get(id), 'dictionary'), sub: 'overview' });
+  if (current === id) {
+    await openKnowledgeLink(target, section, 'side');
+  }
+}
+
+function previewHealthEdit(reviews, key) {
+  const entry = reviews.verify(key);
+  openWritePreview({
+    context: entry.context, content: entry.replacement, reason: entry.reason,
+    escape: E, icon: I, getNode: get, bodyFor: aiBodyFor, pages: all, toast,
+    markdown: text => renderMarkdown(text, name => knowledgeIndex.resolve(name), { interactive: false }),
+    async applyWrite(write) {
+      await applyAiWrite({ ...write, verify: () => reviews.verify(key) });
+      reviews.discard(key);
+    },
+  });
 }
 
 async function openHealthIssue(issue) {

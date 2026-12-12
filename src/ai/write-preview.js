@@ -10,6 +10,19 @@ export function openWritePreview(host) {
   dialog.innerHTML = `<form><header><h2>预览修改</h2><button class="icon-btn" type="button" data-preview="close" aria-label="关闭">${icon('x')}</button></header><div class="ai-write-options"><label>操作<select id="aiWriteOperation"><option value="replace" ${selected ? 'selected' : 'disabled'}>替换选区</option><option value="insert" ${!selected && target ? 'selected' : ''} ${target ? '' : 'disabled'}>在光标 / 选区后插入</option><option value="append" ${target ? '' : 'disabled'}>追加到文末</option><option value="new" ${target ? '' : 'selected'}>新建笔记</option></select></label><span class="ai-write-target">${escapeHtml(target?.title || '新建笔记')}</span></div><div class="ai-new-fields" hidden><label>笔记标题<input class="input" id="aiNewTitle" value="${escapeHtml(target ? target.title + ' · AI 整理' : 'AI 研究笔记')}"></label><label>保存目录<select id="aiNewParent">${directories.map(page => `<option value="${escapeHtml(page.id)}" ${page.id === 'personal' ? 'selected' : ''}>${escapeHtml(page.title)}</option>`).join('')}</select></label></div><div class="ai-diff"><section><div class="ai-diff-label">原文</div><pre class="ai-before"></pre></section><section><div class="ai-diff-label">修改内容 · 可编辑</div><textarea id="aiWriteContent" spellcheck="false" aria-label="编辑 AI 修改内容"></textarea></section></div><details class="ai-write-render"><summary>查看排版效果</summary><div class="doc"></div></details><p class="ai-write-error" role="alert"></p><footer><span class="muted">应用后可按 ⌘ / Ctrl + Z 撤销</span><span class="spacer"></span><button type="button" class="btn" data-preview="close">取消</button><button type="submit" class="btn primary">应用修改</button></footer></form>`;
   const operation = dialog.querySelector('#aiWriteOperation');
   const input = dialog.querySelector('#aiWriteContent');
+  if (host.reason) {
+    dialog.classList.add('health-preview');
+    operation.disabled = true;
+    operation.closest('label').hidden = true;
+    const line = context.body.slice(0, context.from).split('\n').length;
+    dialog.querySelector('.ai-write-target').textContent = target.title + ' · 正文第 ' + line + ' 行';
+    input.setAttribute('aria-label', '编辑建议内容');
+    const reason = document.createElement('p');
+    reason.className = 'health-reason';
+    reason.textContent = host.reason;
+    dialog.querySelector('.ai-write-options').after(reason);
+    dialog.querySelector('h2').textContent = '预览修改建议';
+  }
   input.value = content;
   function refresh() {
     const creating = operation.value === 'new';
@@ -51,7 +64,7 @@ export function openWritePreview(host) {
         parent: dialog.querySelector('#aiNewParent').value,
       });
       dialog.close();
-      host.toast('已应用 AI 修改');
+      host.toast(host.reason ? '已应用检查建议' : '已应用 AI 修改');
     } catch (error) {
       dialog.querySelector('.ai-write-error').textContent = String(error);
     } finally {

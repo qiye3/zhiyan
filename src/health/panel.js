@@ -16,6 +16,10 @@ export function createHealthPanel(host) {
   let selecting = false;
   let saving = false;
   let showFilters = false;
+  let comparing = false;
+  let pairs = [];
+  let pairQuery = '';
+  let pairLimit = 40;
   const selected = new Set();
 
   function current() {
@@ -77,15 +81,67 @@ export function createHealthPanel(host) {
       `<button data-health="${key}" data-value="${value}" aria-pressed="${value === selectedKey}">${label}</button>`).join('');
   }
 
+  function reviewList() {
+    const entries = service.reviews.entries();
+    if (!entries.length) {
+      return '';
+    }
+    return `<details class="health-reviews" open>
+      <summary>修改建议 · ${entries.length} <small>仅本次会话保留</small></summary>
+      ${entries.map(entry => `<div class="collection-row">
+        <button class="list-row health-row" data-health="preview" data-id="${entry.key}">
+          ${icon('file')}<span class="spacer"><strong class="truncate">${escape(entry.title)}</strong>
+          <span class="meta truncate">${escape(entry.reason)}</span></span>
+          <span class="health-label">预览修改</span>
+        </button>
+        <button class="plain" data-health="reject" data-id="${entry.key}">拒绝</button>
+      </div>`).join('')}</details>`;
+  }
+
+  function pairRows() {
+    const needle = pairQuery.trim().toLowerCase();
+    const rows = [];
+    let count = 0;
+    for (const [position, pair] of pairs.entries()) {
+      if (needle && !(pair.title + ' ' + pair.source.title).toLowerCase().includes(needle)) {
+        continue;
+      }
+      count += 1;
+      if (count <= pairLimit) {
+        rows.push(`<button class="list-row health-row" data-health="pair" data-id="${position}">
+          ${icon('book')}<span class="spacer"><strong class="truncate">${escape(pair.title)}</strong>
+          <span class="meta truncate">${escape(pair.source.title)}</span></span>
+          <span class="health-label">双栏对照</span></button>`);
+      }
+    }
+    if (count > pairLimit) {
+      rows.push('<button class="plain" data-health="morePairs">显示更多结果</button>');
+    }
+    if (!count) {
+      return '<div class="empty">暂无匹配的来源关系</div>';
+    }
+    return `<div class="health-group">${count} 条来源关系</div>` + rows.join('');
+  }
+
+  function pairList() {
+    pairs = service.pairs();
+    return `<div class="page-head"><h1>来源对照</h1>
+      <button class="plain" data-health="pairs">返回来源检查</button></div>
+      <div class="dictionary-search"><input class="input" type="search" data-filter="pairs"
+        aria-label="搜索词条或来源" placeholder="搜索词条、来源文章或小节" value="${escape(pairQuery)}"></div>
+      <div id="healthPairs">${pairRows()}</div>`;
+  }
+
   function sourceToolbar() {
     const status = service.status();
     if (category !== 'sources' || status.state !== 'complete') {
       return '';
     }
+    const compare = '<button class="plain" data-health="pairs">来源对照</button>';
     if (!status.untracked) {
-      return '<small class="muted">扫描时比较已记录的来源。指定小节的链接只比较对应小节。</small>';
+      return compare + '<small class="muted">扫描时比较已记录的来源。指定小节的链接只比较对应小节。</small>';
     }
-    return `<div class="health-track"><span>有 ${status.untracked} 条来源关系尚未记录。记录后，内容变化时会提示复核。</span>
+    return `<div class="health-track">${compare}<span>有 ${status.untracked} 条来源关系尚未记录。记录后，内容变化时会提示复核。</span>
       <button class="plain" data-health="track">记录当前版本</button></div>`;
   }
 
@@ -148,14 +204,15 @@ export function createHealthPanel(host) {
 
   function relatedActions(item) {
     const id = item.issue_id;
+    const compare = `<button class="plain" data-health="compare" data-id="${id}">双栏对照</button>`;
     if (item.source) {
       const date = new Date(item.previous.time).toLocaleDateString('zh-CN');
       return `<span class="muted">上次记录 ${escape(date)}</span>
-        <button class="plain" data-health="related" data-id="${id}">查看来源</button>
+        <button class="plain" data-health="related" data-id="${id}">查看来源</button>${compare}
         <button class="plain" data-health="confirm" data-id="${id}">已核对</button>`;
     }
     if (item.relatedId) {
-      return `<button class="plain" data-health="related" data-id="${id}">查看相似页面</button>`;
+      return `<button class="plain" data-health="related" data-id="${id}">查看相似页面</button>${compare}`;
     }
     if (item.group && view === 'open') {
       return `<button class="plain" data-health="polysemy" data-id="${id}">确认整组为多义词</button>`;
@@ -240,11 +297,25 @@ export function createHealthPanel(host) {
   function content() {
     const status = service.status();
     const ready = status.state === 'complete' || (status.state === 'running' && service.items().length > 0);
-    return ready ? toolbar() : introduction();
+    let main;
+    if (!ready) {
+      main = introduction();
+    } else if (comparing && status.state === 'complete') {
+      main = pairList();
+    } else {
+      main = toolbar();
+    }
+    return '<div id="healthReviews">' + reviewList() + '</div>' + main;
   }
 
   function render(mode) {
     const root = element();
+    if (mode === 'reviews') {
+      if (root) {
+        root.querySelector('#healthReviews').innerHTML = reviewList();
+      }
+      return;
+    }
     if (mode === 'progress') {
       if (root) {
         root.querySelector('.health-status').textContent = statusText();
@@ -269,6 +340,8 @@ export function createHealthPanel(host) {
   }
 
   function choose(key) {
+    comparing = false;
+    pairs = [];
     category = Object.hasOwn(categories, key) ? key : '';
     view = category ? 'open' : key;
     level = '';
@@ -297,6 +370,36 @@ export function createHealthPanel(host) {
     const { health, value, id } = button.dataset;
     const item = id && service.items().find(entry => entry.issue_id === id);
     if (saving) {
+      return;
+    }
+    if (health === 'preview') {
+      try {
+        host.preview(service.reviews, id);
+      } catch (error) {
+        host.toast(String(error));
+      }
+      return;
+    }
+    if (health === 'reject') {
+      service.reviews.discard(id);
+      return;
+    }
+    if (health === 'pairs') {
+      comparing = !comparing;
+      pairQuery = '';
+      pairLimit = 40;
+      render();
+      host.top();
+      return;
+    }
+    if (health === 'morePairs') {
+      pairLimit += 40;
+      element().querySelector('#healthPairs').innerHTML = pairRows();
+      return;
+    }
+    if (health === 'compare' || health === 'pair') {
+      const pair = health === 'pair' ? pairs[Number(id)] : item;
+      host.compare(pair.id, pair.source?.id || pair.relatedId, pair.source?.section);
       return;
     }
     if (health === 'scan') {
@@ -378,6 +481,13 @@ export function createHealthPanel(host) {
   function mount() {
     const root = element();
     root.oninput = event => {
+      if (event.target.dataset.filter === 'pairs') {
+        pairQuery = event.target.value;
+        pairLimit = 40;
+        root.querySelector('#healthPairs').innerHTML = pairRows();
+        host.top();
+        return;
+      }
       if (event.target.dataset.filter === 'text') {
         query = event.target.value;
         selected.clear();
@@ -402,6 +512,10 @@ export function createHealthPanel(host) {
     html: () => `<section id="healthCenter">${content()}</section>`,
     invalidate: service.invalidate,
     api: service.api,
-    restore: service.restore,
+    restore(preferences) {
+      pairs = [];
+      comparing = false;
+      service.restore(preferences);
+    },
   };
 }

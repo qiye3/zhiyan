@@ -4780,7 +4780,7 @@ dependencies = [
 
 [[package]]
 name = "zhiyan"
-version = "0.10.2"
+version = "0.10.3"
 dependencies = [
  "rusqlite",
  "serde",
