@@ -34,7 +34,7 @@ def main():
     ], cwd=ROOT, capture_output=True, text=True, check=True)
     javascript = result.stdout.replace('</script', '<\\/script')
     styles = formula_styles() + '\n' + '\n'.join((ROOT / filename).read_text() for filename in [
-        'src/styles.css', 'src/editor/editor.css', 'src/editor/code.css', 'src/editor/math.css', 'src/theme.css', 'src/workspace/panes.css', 'src/workspace/dictionary.css', 'src/workspace/discovery.css', 'src/ai/ai.css',
+        'src/styles.css', 'src/editor/editor.css', 'src/editor/code.css', 'src/editor/math.css', 'src/theme.css', 'src/workspace/panes.css', 'src/workspace/dictionary.css', 'src/workspace/discovery.css', 'src/ai/ai.css', 'src/health/health.css',
     ])
     html = (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'

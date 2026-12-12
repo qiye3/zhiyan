@@ -15,6 +15,7 @@ import './workspace/panes.css';
 import './workspace/dictionary.css';
 import './workspace/discovery.css';
 import './ai/ai.css';
+import './health/health.css';
 
 function App() {
   const container = useRef<HTMLDivElement>(null);

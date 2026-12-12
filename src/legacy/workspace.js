@@ -1,3 +1,4 @@
+import { createHealthPanel } from '../health/panel.js';
 import { createDictionaryModel } from '../workspace/dictionary-model.js';
 import { createDictionaryList } from '../workspace/dictionary-list.js';
 import { findDocumentSection } from '../workspace/sections.js';
@@ -165,6 +166,18 @@ const $ = id => document.getElementById(id);
 const all = () => knowledgeIndex.pages();
 const get = id => nodes[id];
 const children = id => knowledgeIndex.children(id);
+const healthPanel = createHealthPanel({
+  escape: E,
+  element: () => $('healthCenter'),
+  pages: all,
+  get,
+  resolve: reference => knowledgeIndex.resolve(reference),
+  path(id) {
+    const directory = pathFor(id).slice(0, -1).map(page => page.title).join(' / ');
+    return directory || get(id).props.term_domain || '资料库';
+  },
+  open: issue => openHealthIssue(issue).catch(error => toast('无法定位问题：' + String(error))),
+});
 const dictionaryList = createDictionaryList({
   container: () => $('dictionaryResults'),
   scroll: $('scroll'),
@@ -241,6 +254,7 @@ function scheduleSessionSave() {
   autosave.schedule();
 }
 function invalidateKnowledge(nodeIds) {
+  healthPanel.invalidate(nodeIds);
   pageSearch.invalidate(nodeIds);
   knowledgeIndex.invalidate(nodeIds);
   dictionaryModel.invalidate(nodeIds);
@@ -2323,7 +2337,31 @@ function changeUiZoom(action) {
   return zoomUpdate;
 }
 
+async function openHealthIssue(issue) {
+  const page = get(issue.id);
+  if (!page || page.deleted) {
+    toast('页面已移除，请重新扫描');
+    return;
+  }
+  const relation = issue.field === '手动关联';
+  await go(issue.id, {
+    navigationSection: termNavigationSection(page, 'dictionary'),
+    sub: relation ? 'relations' : 'overview',
+    query: issue.field === '正文' ? issue.query : '',
+    sourcePosition: issue.offset,
+  });
+  if (current === issue.id && ['词条信息', '简释'].includes(issue.field)) {
+    const target = $('page').querySelector('.term-introduction');
+    target?.scrollIntoView({ block: 'center' });
+    target?.animate([{ opacity: 0.45 }, { opacity: 1 }], 600);
+  }
+}
+
 function renderSettings() {
+  if (sub === 'health') {
+    return healthPanel.html();
+  }
+  const health = settingsRow('知识库健康检查', '检查正文、公式、链接和词典', btn('打开检查中心', 'sub:health', 'search'));
   const appearance = settingsRow('外观','纯黑模式和主题色',btn(dark ? '切换浅色' : '切换深色','themeToggle',dark ? 'sun' : 'moon')) + themeSettings() + highlightSettings();
   const zoom = settingsRow('界面缩放', '', zoomControls());
   const tabs = settingsRow('<label for="tabLimit">标签页上限</label>','',`<input class="input tab-limit-input" id="tabLimit" type="number" min="1" step="1" value="${tabLimit}" aria-label="最大打开标签页数量">`);
@@ -2337,7 +2375,7 @@ function renderSettings() {
   const advanced = api + settingsRow('JSON 兼容备份','供旧版本迁移和外部处理使用',btn('导出 JSON','backup','export'))
     + settingsRow('研究属性','用于公司研究',btn('新增属性','newAttr','plus'))
     + settingsRow('恢复初始状态','先备份当前知识库，再恢复预置框架',btn('重置','reset','trash','btn danger'));
-  return `<div class="page-head"><h1>设置与数据管理</h1></div><section class="section panel">${appearance}${zoom}${tabs}${formulas}</section><section class="section"><h2>数据管理</h2><div class="panel">${backup}${data}${library}</div></section><details class="section"><summary>高级选项</summary><div class="panel">${advanced}</div></details>`;
+  return `<div class="page-head"><h1>设置与数据管理</h1></div><section class="section panel">${appearance}${zoom}${tabs}${formulas}</section><section class="section"><h2>数据管理</h2><div class="panel">${health}${backup}${data}${library}</div></section><details class="section"><summary>高级选项</summary><div class="panel">${advanced}</div></details>`;
 }
 
 function renderCollection(kind){let data=kind==='favorites'?[...fav].map(get).filter(n=>n&&!n.deleted):kind==='recent'?recent.map(get).filter(n=>n&&!n.deleted):Object.values(nodes).filter(n=>n.deleted);return `<div class="crumb">工作空间 ${I('right')} ${activeTitle()}</div><div class="page-head"><h1>${activeTitle()}</h1></div>${data.length?`<div class="panel">${data.map(n=>kind==='trash'?`<div class="list-row">${I('file')}<div class="spacer">${E(n.title)}</div>${btn('恢复','undelete:'+n.id,'history')}</div>`:nodeRow(n,false)).join('')}</div>`:empty('暂无内容',kind==='favorites'?'可在任意知识页面点击星标收藏。':kind==='trash'?'没有已删除的页面。':'浏览过的知识页面会显示在这里。')}`}
@@ -2479,6 +2517,9 @@ function renderPage() {
     html = node ? renderArticle(node) : renderHome();
   }
   page.innerHTML = html;
+  if (current === 'settings' && sub === 'health') {
+    healthPanel.mount();
+  }
   if (current === 'dictionary') {
     dictionaryList.mount();
   }
@@ -3555,7 +3596,7 @@ case 'sub':
   if (!(await finishEdit())) {
     break;
   }
-  if (sub !== arg && n?.type === 'industry') {
+  if (sub !== arg && (n?.type === 'industry' || (current === 'settings' && arg === 'health'))) {
     rememberNavigation();
   }
   if (arg === 'history') {
