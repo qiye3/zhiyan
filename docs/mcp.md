@@ -245,6 +245,20 @@ MCP stdio 服务支持 `initialize`、`ping`、`tools/list`、`tools/call`，支
 
 更新知研后，重新连接 MCP 客户端以刷新工具列表；连接脚本路径保持不变。
 
+## 回收站
+
+- `list_trash` 按 ID、标题和词条别名查询已回收页。可用 `query`、`offset` 和 `limit`（默认 30，最多 100）分页。返回 `pages`、`total` 和 `next_offset`。页面摘要包含原路径、父页 ID 和当前版本。
+- `trash_page` 只移入指定页面。先用 `get_page` 核对永久 ID、内容和版本。内置目录不可回收。存在有效子页、其他页面的正文链接、简释链接、手动关联或公司行业归属时，先处理这些依赖。
+- `restore_page` 从 `list_trash` 取版本，恢复指定页面，保留原位置和历史。父页已回收时先恢复父页，子页须分别恢复。没有永久删除接口。
+
+例如先用以下参数调用 `trash_page` 预览。版本号请换成实读值。
+
+```json
+{ "page_id": "sample_term", "expected_version": 3, "dry_run": true }
+```
+
+两项写操作都默认预览。`pages[0].deleted` 表示计划执行后的状态。核对 `can_apply`、`blocker_count` 和 `blockers`（前 100 个阻塞页）后，明确传入 `dry_run: false` 提交。默认备份，已有本轮整库备份时可用 `backup: false`。备份后再次检查版本和依赖。编辑中或在右侧分栏打开的页面须先关闭编辑或分栏。操作成功返回更新后的版本和备份路径。
+
 ## 知识库健康检查
 
 - 调用 `scan_library` 启动全库扫描，使用 `get_scan_status` 查询进度。状态为 idle、running、complete 或 stale。已有扫描运行时返回其进度。

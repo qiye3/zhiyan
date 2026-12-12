@@ -186,3 +186,77 @@ test('directory pagination preserves display order without losing root entries',
   assert.deepEqual(identifiers, all.pages.map(page => page.id));
   await assert.rejects(api('search_pages', { offset: -1 }), /offset/);
 });
+
+test('回收和恢复默认预览，按版本提交，保留正文、身份和历史', async () => {
+  const { api, data, backups, setEditing } = fixture();
+  const page = data.nodes.order_a;
+  const request = { page_id: page.id, expected_version: 1 };
+  const write = { ...request, dry_run: false };
+  const preview = await api('trash_page', request);
+  assert.equal(preview.dry_run, true);
+  assert.ok(preview.pages[0].can_apply);
+  assert.equal(backups.length, 0);
+  assert.equal((await api('list_trash', { query: page.id })).total, 0);
+  setEditing(page.id);
+  await assert.rejects(api('trash_page', write), /编辑/);
+  setEditing(null);
+  await assert.rejects(api('trash_page', { ...write, page_id: 'personal' }), /内置/);
+  await assert.rejects(api('trash_page', { ...write, expected_version: 0 }), /版本/);
+  const result = await api('trash_page', write);
+  assert.equal(result.pages[0].version, 2);
+  assert.equal(backups.length, 1);
+  await assert.rejects(api('get_page', request), /回收/);
+  assert.equal((await api('search_pages', { query: page.id })).total, 0);
+  await assert.rejects(api('restore_page', write), /版本/);
+  const trash = await api('list_trash', { query: page.id });
+  assert.equal(trash.pages[0].version, 2);
+  assert.equal(trash.pages[0].parent_id, 'personal');
+  const restore = { ...request, expected_version: trash.pages[0].version };
+  assert.ok((await api('restore_page', restore)).dry_run);
+  assert.equal(data.nodes.order_a.deleted, true);
+  await api('restore_page', { ...restore, dry_run: false, backup: false });
+  assert.deepEqual(data.nodes.order_a, { ...page, deleted: false });
+  assert.equal((await api('get_page', request)).version, 3);
+  assert.equal(backups.length, 1);
+});
+
+test('拦截子页面、别名、小节、简释和关联引用，备份后重新核对', async () => {
+  const { api, data, duringBackup } = fixture();
+  const { order_a: target, order_b: source, order_c: child } = data.nodes;
+  const args = { page_id: target.id, expected_version: 1 };
+  target.props = { term_entry: '1', term_aliases: 'QFT' };
+  child.parent = target.id;
+  source.body = '[[QFT#说明|显示]]';
+  source.props.term_definition = '[[order_a]]';
+  source.relations = [target.id];
+  const preview = (await api('trash_page', args)).pages[0];
+  assert.equal(preview.can_apply, false);
+  assert.equal(preview.blocker_count, 2);
+  assert.match(preview.blockers[0].reason, /关联.*正文.*简释/);
+  await assert.rejects(api('trash_page', { ...args, dry_run: false }), /无法操作/);
+  child.parent = 'personal';
+  source.body = '`[[QFT]]`';
+  source.props.term_definition = '';
+  source.relations = [];
+  assert.ok((await api('trash_page', args)).pages[0].can_apply);
+  duringBackup(() => { source.body = '新增 [[order_a]]'; });
+  await assert.rejects(api('trash_page', { ...args, dry_run: false }), /正文引用/);
+  assert.ok(!target.deleted);
+});
+
+test('回收站分页，恢复父页不连带恢复子页', async () => {
+  const { data, api } = fixture();
+  data.nodes.order_a.deleted = true;
+  data.nodes.order_b.deleted = true;
+  data.nodes.order_b.parent = 'order_a';
+  const args = { query: 'order_', limit: 1 };
+  const first = await api('list_trash', args);
+  assert.equal(first.total, 2);
+  assert.equal(first.next_offset, 1);
+  assert.equal((await api('list_trash', { ...args, offset: 1 })).pages[0].id, 'order_b');
+  await assert.rejects(api('list_trash', { limit: 0 }), /limit/);
+  const write = { page_id: 'order_b', expected_version: 1, dry_run: false };
+  await assert.rejects(api('restore_page', write), /父页面/);
+  await api('restore_page', { ...write, page_id: 'order_a' });
+  assert.ok(data.nodes.order_b.deleted);
+});

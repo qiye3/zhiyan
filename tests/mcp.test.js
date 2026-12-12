@@ -25,7 +25,7 @@ test('MCP negotiates initialize, lists tools, keeps notifications silent and ret
   assert.equal(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
   const listed = (await handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).result.tools;
   assert.ok(listed.some(tool => tool.name === 'create_directory'));
-  for (const name of ['list_icons', 'set_page_icon', 'import_page_icon', 'reorder_pages']) {
+  for (const name of ['list_icons', 'set_page_icon', 'import_page_icon', 'reorder_pages', 'list_trash', 'trash_page', 'restore_page']) {
     assert.ok(listed.some(tool => tool.name === name));
   }
   assert.equal(listed.find(tool => tool.name === 'import_markdown_batch').inputSchema.properties.backup.default, true);
@@ -183,6 +183,13 @@ test('MCP imports local files and new directory trees using one backup across re
     assert.equal(roots.pages[0].type, 'module');
     assert.equal(backups.length, 1);
     assert.equal(backups[0].nodes.mcp_math, undefined);
+    const trash = { page_id: 'mcp_geometry', expected_version: 1, backup: false };
+    assert.ok((await callKnowledgeTool('trash_page', trash, socket)).dry_run);
+    await callKnowledgeTool('trash_page', { ...trash, dry_run: false }, socket);
+    const listing = await callKnowledgeTool('list_trash', { query: 'mcp_geometry' }, socket);
+    assert.equal(listing.pages[0].id, trash.page_id);
+    await callKnowledgeTool('restore_page', { ...trash, dry_run: false }, socket);
+    assert.equal((await callKnowledgeTool('get_page', { page_id: trash.page_id }, socket)).title, '几何');
     await assert.rejects(callKnowledgeTool('create_directory', { page_id: 'mcp_math', title: '数学', backup: false }, socket), /已存在/);
   } finally {
     await new Promise(resolve => server.close(resolve));

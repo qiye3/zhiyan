@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "zhiyan-knowledge",
-    "version": "0.10.5"
+    "version": "0.10.6"
   },
   "tools": [
     {
@@ -184,6 +184,103 @@
           "file_path"
         ],
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_trash",
+      "description": "按标题、别名或 ID 分页查看回收站，返回路径和恢复所需版本。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "trash_page",
+      "description": "单页移入回收站，默认预览。先 get_page 核对 ID 和版本。存在子页或其他页面引用时拒绝，详见 blockers。显式 dry_run:false 才提交。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "dry_run": {
+            "type": "boolean",
+            "default": true
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "page_id",
+          "expected_version"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "restore_page",
+      "description": "从回收站按原 ID 和位置恢复单页。先 list_trash 读取版本，父页须先恢复。默认预览，显式 dry_run:false 才提交。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "dry_run": {
+            "type": "boolean",
+            "default": true
+          },
+          "backup": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "page_id",
+          "expected_version"
+        ]
       },
       "annotations": {
         "readOnlyHint": false,

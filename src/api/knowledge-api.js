@@ -1,9 +1,10 @@
+import { listTrash, planTrash } from './page-trash.js';
 import { rankedResults } from '../workspace/ranked-results.js';
 import { healthTools } from '../health/service.js';
 import { resolveKnowledgeReference } from '../editor/knowledge-reference.js';
 import { createKnowledgeIndex } from '../workspace/knowledge-index.js';
 import { builtInIcons, summarizePageIcon } from '../workspace/icons.js';
-import { requirePage, directorySiblings, isDirectoryPage, planPageIcon, planPageOrder } from './page-metadata.js';
+import { pagePath, requirePage, directorySiblings, isDirectoryPage, planPageIcon, planPageOrder } from './page-metadata.js';
 import { sortTreePages } from '../workspace/tree-arrangement.js';
 import { parseTermImport } from './term-import.js';
 import { validateSnapshot } from '../storage/validation.js';
@@ -11,17 +12,6 @@ import { isTerm, termAliases } from '../workspace/terms.js';
 import { knowledgeReferences } from '../editor/markdown.js';
 
 const titleOrder = new Intl.Collator('zh-CN');
-
-function pagePath(snapshot, page) {
-  const titles = [page.title];
-  let parent = page.parent;
-  while (parent) {
-    const ancestor = snapshot.nodes[parent];
-    titles.unshift(ancestor.title);
-    parent = ancestor.parent;
-  }
-  return titles.join(' / ');
-}
 
 export function searchKnowledgePages(snapshot, arguments_, versionFor, index) {
   const { query = '', parent_id, limit = 30, offset = 0 } = arguments_;
@@ -311,14 +301,19 @@ export function createKnowledgeApi(runtime) {
     if (tool === 'get_page') {
       return readKnowledgePage(snapshot, arguments_.page_id, runtime.versionFor, runtime.knowledgeIndex);
     }
+    if (tool === 'list_trash') {
+      return listTrash(snapshot, arguments_, runtime.versionFor);
+    }
     if (tool === 'list_icons') {
       return { icons: Object.keys(builtInIcons).map(id => ({ id })), image_max_bytes: 512 * 1024 };
     }
     if (tool === 'backup_library') {
       return { backup_path: await runtime.backup() };
     }
-    const plan = planKnowledgeChange(snapshot, tool, arguments_, runtime);
-    if (arguments_.dry_run === true) {
+    const trash = tool === 'trash_page' || tool === 'restore_page';
+    const plan = trash ? planTrash(snapshot, tool, arguments_, runtime)
+      : planKnowledgeChange(snapshot, tool, arguments_, runtime);
+    if (arguments_.dry_run ?? trash) {
       return { dry_run: true, pages: plan.results };
     }
     if (!Object.keys(plan.changes).length) {

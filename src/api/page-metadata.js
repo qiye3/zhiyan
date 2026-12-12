@@ -2,6 +2,17 @@ import { validatePageIcon, summarizePageIcon } from '../workspace/icons.js';
 import { libraryDirectories } from '../workspace/library.js';
 import { sortTreePages } from '../workspace/tree-arrangement.js';
 
+export function pagePath(snapshot, page) {
+  const titles = [page.title];
+  let parent = page.parent;
+  while (parent) {
+    const ancestor = snapshot.nodes[parent];
+    titles.unshift(ancestor.title);
+    parent = ancestor.parent;
+  }
+  return titles.join(' / ');
+}
+
 export function requirePage(snapshot, identifier) {
   const page = typeof identifier === 'string' && Object.hasOwn(snapshot.nodes, identifier) ? snapshot.nodes[identifier] : null;
   if (!page || page.deleted) {

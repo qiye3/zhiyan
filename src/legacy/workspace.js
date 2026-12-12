@@ -3258,6 +3258,13 @@ async function deleteNode(id) {
   for (const identifier of removed) {
     nodes[identifier].deleted = true;
   }
+  removeFromWorkspace(node, removed);
+  await persist();
+  render();
+  restoreCompanyPosition();
+}
+
+function removeFromWorkspace(node, removed) {
   openTabs = openTabs.filter(identifier => !removed.has(identifier));
   for (const id of removed) {
     delete termSections[id];
@@ -3294,9 +3301,6 @@ async function deleteNode(id) {
       openTabs.push(current);
     }
   }
-  await persist();
-  render();
-  restoreCompanyPosition();
 }
 
 function importFile(file){if(!file)return;if(file.size>50*1024*1024){toast('文件超过 50 MB');return;}let reader=new FileReader();reader.onload=()=>{let text=String(reader.result||'');if(file.name.toLowerCase().endsWith('.csv')){try{const plan=planStockCSV(text,nodes);pendingImport={kind:'csv',plan};modal('导入股票名单',`<p>共 ${plan.count} 条证券；新增 ${plan.added}，更新 ${plan.updated}。</p><p class="section-text">仅更新基础信息和用户提供的行业路径，原研究正文、属性和版本不覆盖。不会自动删除未出现在名单中的公司。</p>`,btn('取消','closeModal')+btn('确认导入','commitImport','','btn primary'))}catch(e){toast('名单无效：'+e.message)}}else if(file.name.toLowerCase().endsWith('.json')){try{let data=JSON.parse(text);validateSnapshot(data);if(data.format!=='zhiyan-prototype-v1'||!data.nodes||typeof data.nodes!=='object'||Array.isArray(data.nodes))throw Error('bad');for(let n of Object.values(data.nodes)){if(!n||typeof n.id!=='string'||typeof n.title!=='string'||typeof n.body!=='string'||!typeName[n.type]||!Array.isArray(n.tags)||!n.props||typeof n.props!=='object'||!Array.isArray(n.relations)||!Array.isArray(n.history))throw Error('bad')}pendingImport={kind:'json',data};modal('导入本地备份',`<p>文件：${E(file.name)}</p><p class="section-text">包含 ${Object.keys(data.nodes).length} 个知识节点。确认后先备份当前知识库，再替换数据；备份或写入失败时保留当前数据。</p>`,btn('取消','closeModal')+btn('替换当前数据','commitImport','','btn primary'))}catch(e){toast('无法读取：仅支持有效的 JSON 备份。')}}else{pendingImport={kind:'md',text,title:file.name.replace(/\.(md|markdown)$/i,'')};let n=get(current);modal('预览 Markdown 导入',`<div class="form-field"><label class="form-label">页面标题</label><input class="input" id="importTitle" value="${E(pendingImport.title)}"></div><div class="form-field"><label class="form-label">导入方式</label><select id="importMode"><option value="new">在当前目录新建页面</option>${n?'<option value="append">追加到当前页面：'+E(n.title)+'</option>':''}</select></div><div class="doc panel pad" style="max-height:220px;overflow:auto">${md(text.slice(0,3000))}</div>`,btn('取消','closeModal')+btn('确认导入','commitImport','import','btn primary'))}};reader.onerror=()=>toast('文件读取失败');reader.readAsText(file)}
@@ -4604,6 +4608,7 @@ const knowledgeApi = createKnowledgeApi({
   snapshot: state,
   versionFor: identifier => store.nodeVersion(identifier),
   editingId: () => edit ? current : sidePane.editingId,
+  trashBusy: id => pageIsEditing(id) || sidePane.id === id,
   createId: uid,
   blocked: () => restoring || apiWriting || treeMoveBusy || collections.busy || !!pendingConfirmation || hasUnsavedChain() || !!$('modalRoot').children.length,
   flush: () => autosave.flush(),
@@ -4639,6 +4644,14 @@ const knowledgeApi = createKnowledgeApi({
       throw error;
     } finally {
       apiWriting = false;
+    }
+    const removed = Object.values(changes).find(page => page.deleted);
+    if (removed) {
+      removeFromWorkspace(removed, new Set([removed.id]));
+      scheduleSessionSave();
+      render();
+      restoreCompanyPosition();
+      return;
     }
     if (dictionaryNavigation()) {
       importRefresh.request();

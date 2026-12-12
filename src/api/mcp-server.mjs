@@ -125,7 +125,7 @@ export function createProtocolHandler(callTool) {
         protocolVersion: supportedProtocols.includes(params.protocolVersion) ? params.protocolVersion : supportedProtocols[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: definitions.serverInfo,
-        instructions: '先 search_pages/get_page 定位页面；更新已有页必须带 expected_version。create_directory 可建顶层及子目录，批量新建目录使用 page_type: module。导入默认自动备份；跨批只备份一次时先 backup_library，再为各批设置 backup: false。list_icons 查询内置图标，set_page_icon 更换或恢复默认图标，import_page_icon 导入本地图片；reorder_pages 按完整同级列表调整中栏顺序，各项携带 expected_version。知研需处于打开状态。',
+        instructions: '先 search_pages/get_page 定位页面；更新已有页必须带 expected_version。create_directory 可建顶层及子目录，批量新建目录使用 page_type: module。导入默认自动备份；跨批只备份一次时先 backup_library，再为各批设置 backup: false。list_icons 查询内置图标，set_page_icon 更换或恢复默认图标，import_page_icon 导入本地图片；reorder_pages 按完整同级列表调整中栏顺序，各项携带 expected_version。回收前用 get_page，恢复前用 list_trash。trash_page 和 restore_page 默认只预览，确认 can_apply 后携带 expected_version 和 dry_run:false 提交。知研需处于打开状态。',
       } };
     }
     if (method === 'ping') {

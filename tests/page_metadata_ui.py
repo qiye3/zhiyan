@@ -95,6 +95,16 @@ def main():
         assert restored['icon'] == image
         assert [child['id'] for child in restored['children'] if child['reorderable']] == expected
         restarted.screenshot(path='/private/tmp/zhiyan-mcp-icons-order/ui.png')
+        created = api(page, 'create_directory', {'parent_id': 'personal', 'page_id': 'trash_sample', 'title': '回收样本'})
+        page.locator('[data-tree-page-id="trash_sample"]').click()
+        args = {'page_id': 'trash_sample', 'expected_version': created['pages'][0]['version'], 'dry_run': False}
+        api(page, 'trash_page', args)
+        assert page.locator('[data-tree-page-id="trash_sample"]').count() == 0
+        assert page.evaluate('window.testSaved.nodes.trash_sample.deleted')
+        args['expected_version'] = api(page, 'list_trash', {'query': 'trash_sample'})['pages'][0]['version']
+        api(page, 'restore_page', args)
+        assert not page.evaluate('window.testSaved.nodes.trash_sample.deleted')
+        assert api(page, 'get_page', {'page_id': 'trash_sample'})['parent_id'] == 'personal'
         assert not errors, errors
         browser.close()
     print('Icon rendering, API ordering and restart persistence verified in isolated UI.')
